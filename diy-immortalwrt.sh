@@ -75,3 +75,6 @@ uci commit network
 rm -f /etc/uci-defaults/99-custom-network
 exit 0
 EOF
+# 修复 Rust 编译时下载 CI LLVM 404 报错的问题
+sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/g' feeds/packages/lang/rust/Makefile
+sed -i 's/download-ci-llvm=true/download-ci-llvm=false/g' feeds/packages/lang/rust/Makefile
