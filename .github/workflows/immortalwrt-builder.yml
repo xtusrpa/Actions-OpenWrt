@@ -116,7 +116,7 @@ jobs:
         cd openwrt
         echo -e "$(nproc) thread compile" # 打印当前可用 CPU 核心数
         # 尝试多线程编译，如果失败则回退到单线程，如果再失败则单线程输出详细日志(V=s)排错
-        make -j$(nproc) || make -j1 || make -j1 V=s
+        make -j$(nproc) || make -j$(nproc) || { make -j1 V=s; exit 1; }
         echo "status=success" >> $GITHUB_OUTPUT
         # 从配置文件中提取设备名称，用于后续文件命名
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
