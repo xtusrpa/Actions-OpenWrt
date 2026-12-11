@@ -106,3 +106,6 @@ git clone -b v5 https://github.com/sbwml/luci-app-mosdns package/mosdns
 
 # 拉取 v2ray-geodata 数据库（替代原来的 v2ray-geoip/geosite）
 git clone https://github.com/sbwml/v2ray-geodata package/v2ray-geodata
+# 強制將 x86 架構預設內核與測試內核版本鎖定為 6.6
+sed -i 's/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=6.6/g' target/linux/x86/Makefile
+sed -i 's/KERNEL_TESTING_PATCHVER:=.*/KERNEL_TESTING_PATCHVER:=6.6/g' target/linux/x86/Makefile
