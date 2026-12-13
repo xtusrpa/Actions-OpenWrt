@@ -39,7 +39,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04 # 使用 Ubuntu 22.04 官方运行环境
+    runs-on: ubuntu-24.04 # 使用 Ubuntu 24.04 官方运行环境
 
     steps:
     # 1. 拉取你当前仓库的代码（比如你的 config 文件和 diy 脚本）
