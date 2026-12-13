@@ -109,3 +109,6 @@ git clone https://github.com/sbwml/v2ray-geodata package/v2ray-geodata
 # 強制將 x86 架構預設內核與測試內核版本鎖定為 6.6
 sed -i 's/KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=6.6/g' target/linux/x86/Makefile
 sed -i 's/KERNEL_TESTING_PATCHVER:=.*/KERNEL_TESTING_PATCHVER:=6.6/g' target/linux/x86/Makefile
+# 删除与 Linux 6.6.164 冲突的 Shortcut-FE 内核补丁
+rm -f target/linux/generic/hack-6.6/*shortcut-fe*.patch
+rm -f target/linux/generic/pending-6.6/*shortcut-fe*.patch
