@@ -1,92 +1,78 @@
-#
-# https://github.com/P3TERX/Actions-OpenWrt
-#
-# 文件名: .github/workflows/openwrt-builder.yml
-# 描述: 使用 GitHub Actions 编译 OpenWrt/ImmortalWrt
-#
+name: Build OpenWrt
 
-name: 天灵 最新ImmortalWrt 编译流水线
-
+# 触发条件设置
 on:
-  # 允许外部通过 API 触发此工作流
-  repository_dispatch:
-  # 允许在 GitHub 网页端手动点击运行
-  workflow_dispatch:
+  repository_dispatch: # 允许通过 API 外部触发编译
+  workflow_dispatch:   # 允许在 GitHub 网页端手动点击运行
     inputs:
       ssh:
-        description: '是否开启 SSH 连接以便进行调试'
+        description: 'SSH connection to Actions (是否开启 SSH 远程调试)'
         required: false
-        default: 'true'
-        type: boolean
+        default: 'false'
 
-# 【核心修复 1】显式赋予流水线完整的写入权限，确保后续清理旧 Release、旧运行记录和 Git Tags 时不会触发 403 错误
-permissions:
-  contents: write
-  actions: write
-
-# 定义全局环境变量
+# 全局环境变量配置（已保留你的 ImmortalWrt 配置）
 env:
-  REPO_URL: https://github.com/immortalwrt/immortalwrt # 目标源码仓库地址
-  REPO_BRANCH: master                           # 目标分支（x86 追求稳定可改为 openwrt-23.05）
-  FEEDS_CONF: feeds.conf.default                       # 默认的软件源配置文件名
-  CONFIG_FILE: imm-25.12.config                      # 你的自定义 .config 配置文件名
-  DIY_P1_SH: diy-part1.sh                              # 更新 feeds 前执行的自定义脚本
-  DIY_P2_SH: diy-immortalwrt.sh                        # 更新 feeds 后执行的自定义脚本
-  UPLOAD_BIN_DIR: false                                # 是否上传 bin 目录（包含所有 ipk 插件，文件很大）
-  UPLOAD_FIRMWARE: true                                # 是否上传编译好的固件目录
-  UPLOAD_RELEASE: true                                 # 是否将固件发布到 GitHub Release
-  TZ: Asia/Shanghai                                    # 设置编译环境的时区为上海
+  REPO_URL: https://github.com/immortalwrt/immortalwrt # 源码仓库地址
+  REPO_BRANCH: master                                # 源码分支
+  FEEDS_CONF: feeds.conf.default                     # 插件源配置文件名
+  CONFIG_FILE: imm-25.12.config                      # 编译配置文件名 (.config)
+  DIY_P1_SH: diy-part1.sh                            # 自定义脚本1（更新 feeds 前执行，常用于添加第三方源）
+  DIY_P2_SH: diy-immortalwrt.sh                      # 自定义脚本2（更新 feeds 后执行，常用于改 IP、主题、插件设置）
+  UPLOAD_BIN_DIR: false                              # 是否上传完整的 bin 目录（包含所有 ipk 软件包，体积较大）
+  UPLOAD_FIRMWARE: true                              # 是否上传编译好的固件到 Actions Artifacts
+  UPLOAD_RELEASE: true                               # 是否自动发布到仓库的 Releases 页面
+  TZ: Asia/Shanghai                                  # 设置时区为上海时间
 
 jobs:
   build:
-    runs-on: ubuntu-24.04 # 使用 Ubuntu 24.04 官方运行环境
+    runs-on: ubuntu-latest # 使用 GitHub 最新的 Ubuntu 运行环境（当前为 Ubuntu 24.04）
 
     steps:
-    # 1. 拉取你当前仓库的代码（比如你的 config 文件和 diy 脚本）
-    - name: 检出当前仓库代码
-      uses: actions/checkout@v4 # 【修复】使用稳定的 v4 版本
+    # 1. 拉取当前仓库的配置文件和脚本
+    - name: Checkout (拉取配置仓库)
+      uses: actions/checkout@v4
 
-    # 2. 极其关键的一步：清理 Ubuntu 运行环境，释放大量磁盘空间，并安装所有编译 OpenWrt 所需的依赖项
-    - name: 初始化编译环境
+    # 2. 初始化并安装编译所需的系统依赖（已修复 Ubuntu 24.04 软件源与 Python2 报错问题）
+    - name: Initialization environment (初始化编译环境)
       env:
-        DEBIAN_FRONTEND: noninteractive # 防止安装过程中弹出交互式对话框卡住流水线
+        DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
         sudo docker image prune --all --force
         sudo -E apt-get -qq update
-        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz genisoimage msmtp ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
         sudo -E apt-get -qq autoremove --purge
         sudo -E apt-get -qq clean
         sudo timedatectl set-timezone "$TZ"
         sudo mkdir -p /workdir
         sudo chown $USER:$GROUPS /workdir
 
-    # 3. 将 ImmortalWrt 的源码克隆到 /workdir 目录下
-    - name: 克隆目标源码
+    # 3. 克隆 OpenWrt / ImmortalWrt 源码到 /workdir 目录
+    - name: Clone source code (克隆源码)
       working-directory: /workdir
       run: |
-        df -hT $PWD # 打印当前磁盘空间
+        df -hT $PWD
         git clone $REPO_URL -b $REPO_BRANCH openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt # 创建软链接方便后续调用
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-    # 4. 执行第一个自定义脚本（通常用于添加额外的第三方插件源）
-    - name: 加载自定义软件源 (diy-part1.sh)
+    # 4. 加载自定义 feeds 源并执行第一阶段 DIY 脚本
+    - name: Load custom feeds (加载自定义软件源)
       run: |
         [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
         chmod +x $DIY_P1_SH
         cd openwrt
         $GITHUB_WORKSPACE/$DIY_P1_SH
 
-    # 5. 更新软件源索引
-    - name: 更新软件源 (Update feeds)
+    # 5. 更新所有软件源列表
+    - name: Update feeds (更新软件源)
       run: cd openwrt && ./scripts/feeds update -a
 
-    # 6. 安装软件源中的包到本地环境中
-    - name: 安装软件源 (Install feeds)
+    # 6. 安装所有软件源的包定义
+    - name: Install feeds (安装软件源)
       run: cd openwrt && ./scripts/feeds install -a
 
-    # 7. 注入你的 .config 文件，并执行第二个自定义脚本（通常用于修改默认 IP、主机名、替换默认主题等）
-    - name: 加载自定义配置 (diy-immortalwrt.sh)
+    # 7. 加载自定义 .config 配置文件、files 预设文件并执行第二阶段 DIY 脚本
+    - name: Load custom configuration (加载自定义配置)
       run: |
         [ -e files ] && mv files openwrt/files
         [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
@@ -94,13 +80,13 @@ jobs:
         cd openwrt
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
-    # 【核心修复 2】8. 开启 tmate SSH 连接，方便在编译前介入容器检查配置（如执行 make menuconfig）
-    - name: SSH 连接到 Actions 运行环境
+    # 8. 如果手动触发时开启了 ssh=true，则启动 tmate 供远程连接调试（如运行 make menuconfig）
+    - name: SSH connection to Actions (SSH 远程调试连接)
       uses: mxschmitt/action-tmate@v3
       if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
 
-    # 9. 预下载所有编译需要用到的依赖包（多线程下载，并在下载后清理小于 1KB 的无效文件）
-    - name: 下载编译所需的软件包
+    # 9. 补全配置文件并多线程下载编译所需的全部源码包
+    - name: Download package (下载软件包源码)
       id: package
       run: |
         cd openwrt
@@ -109,35 +95,33 @@ jobs:
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
-    # 10. 开始正式编译固件
-    - name: 编译固件
+    # 10. 开始多线程正式编译固件（失败后自动降级为单线程排查报错）
+    - name: Compile the firmware (编译固件)
       id: compile
       run: |
         cd openwrt
-        echo -e "$(nproc) thread compile" # 打印当前可用 CPU 核心数
-        # 尝试多线程编译，如果失败则回退到单线程，如果再失败则单线程输出详细日志(V=s)排错
-        make -j$(nproc) || make -j$(nproc) || { make -j1 V=s; exit 1; }
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 || make -j1 V=s
         echo "status=success" >> $GITHUB_OUTPUT
-        # 从配置文件中提取设备名称，用于后续文件命名
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
-    # 11. 编译完成后打印剩余的磁盘空间
-    - name: 检查磁盘空间使用情况
+    # 11. 检查剩余磁盘空间
+    - name: Check space usage (检查磁盘空间)
       if: (!cancelled())
       run: df -hT
 
-    # 12. （可选）上传包含所有编译产物的 bin 目录作为 Artifacts
-    - name: 上传 bin 目录
-      uses: actions/upload-artifact@v4 # 【修复】使用稳定的 v4 版本
+    # 12. 上传完整的 bin 目录（当 UPLOAD_BIN_DIR 为 true 时触发）
+    - name: Upload bin directory (上传完整 bin 目录)
+      uses: actions/upload-artifact@v4
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
       with:
         name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: openwrt/bin
 
-    # 13. 清理不需要的 packages，整理出只有固件的目录
-    - name: 整理固件文件
+    # 13. 整理固件输出目录，剔除 packages 文件夹以精简体积
+    - name: Organize files (整理固件文件)
       id: organize
       if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
       run: |
@@ -146,90 +130,67 @@ jobs:
         echo "FIRMWARE=$PWD" >> $GITHUB_ENV
         echo "status=success" >> $GITHUB_OUTPUT
 
-    # 14. 上传整理好的固件目录作为 Artifacts（供在 Actions 页面直接下载）
-    - name: 上传固件目录
-      uses: actions/upload-artifact@v4 # 【修复】使用稳定的 v4 版本
+    # 14. 上传整理后的固件到 Actions 页面底部（Artifacts）
+    - name: Upload firmware directory (上传固件到 Artifacts)
+      uses: actions/upload-artifact@v4
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
-        name: ImmortalWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
 
-    # 15. 根据当前时间生成唯一的 Release 标签名称
-    - name: 生成 Release 标签
+    # 15. 生成 Release 版本标签与发布说明
+    - name: Generate release tag (生成 Release 标签)
       id: tag
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success' && !cancelled()
       run: |
-        echo "release_tag=ImmortalWrt-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
         touch release.txt
+        [ -e $GITHUB_WORKSPACE/release.txt ] && mv $GITHUB_WORKSPACE/release.txt release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
-    # 16. 创建 GitHub Release 并将固件文件作为附件上传
-    - name: 将固件发布到 Release
-      uses: softprops/action-gh-release@v2 # 【修复】使用稳定的 v2 版本
+    # 16. 将编译好的固件自动上传发布到仓库的 Releases 页面
+    - name: Upload firmware to Release (发布固件到 Release)
+      uses: softprops/action-gh-release@v2
       if: steps.tag.outputs.status == 'success' && !cancelled()
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
-        # 修改点：将此处的名字改成了与流水线一致，并保留了标签作为后缀
-        name: 天灵 最新ImmortalWrt 编译流水线 ${{ steps.tag.outputs.release_tag }}
         tag_name: ${{ steps.tag.outputs.release_tag }}
         body_path: release.txt
         files: ${{ env.FIRMWARE }}/*
 
-    # 17. 清理过去的 Actions 运行记录，保持页面整洁
-    - name: 删除旧的 workflow 运行记录
-      uses: Mattraks/delete-workflow-runs@v2 # 【修复】使用稳定的 v2 版本
-      with:
-        retain_days: 0
-        keep_minimum_runs: 2
+    # 17. 发送 Telegram 机器人推送通知（需在仓库 Secrets 中配置 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID）
+    - name: Telegram notification (Telegram 编译结果推送)
+      if: secrets.TELEGRAM_BOT_TOKEN && secrets.TELEGRAM_CHAT_ID && !cancelled()
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        if [ "${{ steps.compile.outputs.status }}" == "success" ]; then
+          STATUS_TEXT="✅ 编译成功"
+        else
+          STATUS_TEXT="❌ 编译失败"
+        fi
+        curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+          -d chat_id="${TELEGRAM_CHAT_ID}" \
+          -d parse_mode="HTML" \
+          -d text="<b>OpenWrt 云编译通知</b>%0A状态: ${STATUS_TEXT}%0A仓库: ${{ github.repository }}%0A分支: ${{ env.REPO_BRANCH }}%0A<a href='https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}'>点击查看运行日志</a>"
 
-    # 【核心修复 3】18. 原生脚本替代高风险的第三方插件：自动清理超过 3 个历史的 Release 及其对应的 Git Tag
-    - name: 自动清理旧的 Releases
-      uses: actions/github-script@v7 # 【修复】使用稳定的 v7 版本
+    # 18. 自动清理旧的 Actions 运行记录（保留最近 3 次）
+    - name: Delete workflow runs (清理旧运行记录)
+      uses: Mattraks/delete-workflow-runs@v2
+      with:
+        token: ${{ github.token }}
+        repository: ${{ github.repository }}
+        retain_days: 1
+        keep_minimum_runs: 3
+
+    # 19. 自动清理旧的 Release 版本（保留最近 3 个版本）
+    - name: Remove old Releases (清理旧 Release)
+      uses: dev-drprasad/delete-older-releases@v0.3.2
       if: env.UPLOAD_RELEASE == 'true' && !cancelled()
       with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        script: |
-          const { data: releases } = await github.rest.repos.listReleases({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-          });
-          
-          const KEEP_LATEST = 3; // 此处可修改想保留的历史固件数量
-          
-          if (releases.length > KEEP_LATEST) {
-            const toDelete = releases.slice(KEEP_LATEST);
-            for (const release of toDelete) {
-              console.log(`正在删除旧 Release 记录: ${release.tag_name}`);
-              
-              try {
-                await github.rest.repos.deleteRelease({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  release_id: release.id,
-                });
-                console.log(`成功删除 Release: ${release.tag_name}`);
-              } catch (err) {
-                console.error(`删除 Release ${release.tag_name} 失败: ${err.message}`);
-              }
-              
-              try {
-                await github.rest.git.deleteRef({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  ref: `tags/${release.tag_name}`,
-                });
-                console.log(`成功删除 Git Tag: ${release.tag_name}`);
-              } catch (error) {
-                console.error(`删除 Git Tag ${release.tag_name} 失败: ${error.message}`);
-              }
-            }
-          }
-    - name: 发送 Telegram 编译成功通知
-      if: success()
-      run: |
-          MSG="🅱️ 恭喜主人！LEDE固件最新版编译完成！🎉%0A%0A⏰ 编译时间：$(date -d '8 hour' +'%Y-%m-%d %H:%M:%S')%0A🌐 日志与固件下载：https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -d "text=${MSG}"
+        keep_latest: 3
+        delete_tags: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
