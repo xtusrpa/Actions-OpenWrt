@@ -10,7 +10,7 @@
 # See /LICENSE for more information.
 #
 
-name: xtusrpa天灵 ImmortalWrt 编译流水线
+name: xtusrpa天灵 ImmortalWrt 24.10编译流水线
 
 on:
   repository_dispatch:
