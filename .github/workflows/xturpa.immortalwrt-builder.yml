@@ -1,4 +1,4 @@
-name: Build OpenWrt
+name: 天灵最新版固件
 
 # 触发条件设置
 on:
