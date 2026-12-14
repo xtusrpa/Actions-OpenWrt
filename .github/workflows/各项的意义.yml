@@ -1,5 +1,5 @@
 # 工作流名称，显示在 GitHub Actions 左侧列表中
-name: OpenWrt Builder
+name: 注释，不要编译
 
 # 触发条件设置
 on:
