@@ -10,11 +10,14 @@
 # See /LICENSE for more information.
 #
 
+# 清理可能存在的同名旧源，防止重复报错
+sed -i '/openclash/d' feeds.conf.default
+sed -i '/diskman/d' feeds.conf.default
+sed -i '/unblockmusic/d' feeds.conf.default
+sed -i '/oaf/d' feeds.conf.default
+
 # 添加 ImmortalWrt 官方源未收录的第三方插件源
 echo 'src-git openclash https://github.com/vernesong/OpenClash' >>feeds.conf.default
 echo 'src-git diskman https://github.com/lisaac/luci-app-diskman' >>feeds.conf.default
 echo 'src-git unblockmusic https://github.com/UnblockNeteaseMusic/luci-app-unblockneteasemusic' >>feeds.conf.default
-#!/bin/bash
-echo 'src-git openclash https://github.com/vernesong/OpenClash' >>feeds.conf.default
-echo 'src-git diskman https://github.com/lisaac/luci-app-diskman' >>feeds.conf.default
 echo 'src-git oaf https://github.com/destan19/OpenAppFilter' >>feeds.conf.default
