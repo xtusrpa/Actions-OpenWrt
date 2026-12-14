@@ -138,14 +138,13 @@ jobs:
         name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
 
-    # 15. 生成 Release 版本标签与发布说明
+    # 15. 生成 Release 版本标签与发布说明（已修复同文件 mv 报错）
     - name: Generate release tag (生成 Release 标签)
       id: tag
       if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success' && !cancelled()
       run: |
         echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
         touch release.txt
-        [ -e $GITHUB_WORKSPACE/release.txt ] && mv $GITHUB_WORKSPACE/release.txt release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
     # 16. 将编译好的固件自动上传发布到仓库的 Releases 页面
