@@ -28,7 +28,7 @@ permissions:
 
 env:
   REPO_URL: https://github.com/istoreos/istoreos
-  REPO_BRANCH: istoreos-24.10
+  REPO_BRANCH: master 
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: istoreos.config
   DIY_P1_SH: istor-part1.sh
