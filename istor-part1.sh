@@ -1,14 +1,19 @@
 #!/bin/bash
+
+# 注释掉 LEDE 默认启用的 helloworld
+sed -i 's/^src-git helloworld/#src-git helloworld/' feeds.conf.default
+
+# 清理可能存在的外部 ddnsgo 源及同名第三方源，避免版本冲突（使用源码树自带的兼容版 ddns-go）
+sed -i '/ddnsgo/d' feeds.conf.default
 sed -i '/openclash/d' feeds.conf.default
+sed -i '/mosdns/d' feeds.conf.default
+sed -i '/homeproxy/d' feeds.conf.default
+sed -i '/oaf/d' feeds.conf.default
 sed -i '/adguardhome/d' feeds.conf.default
-sed -i '/argon/d' feeds.conf.default
-sed -i '/ddns-go/d' feeds.conf.default
 
-echo 'src-git openclash https://github.com/vernesong/OpenClash' >> feeds.conf.default
-echo 'src-git adguardhome https://github.com/rufengsuixing/luci-app-adguardhome' >> feeds.conf.default
-echo 'src-git argon https://github.com/jerrykuku/luci-theme-argon' >> feeds.conf.default
-echo 'src-git argon_config https://github.com/jerrykuku/luci-app-argon-config' >> feeds.conf.default
-echo 'src-git ddnsgo https://github.com/sirpdboy/luci-app-ddns-go' >> feeds.conf.default
-
-git clone --depth=1 https://github.com/cokebar/openwrt-vlmcsd.git package/vlmcsd
-git clone --depth=1 https://github.com/cokebar/luci-app-vlmcsd.git package/luci-app-vlmcsd
+# 添加第三方软件源
+echo 'src-git openclash https://github.com/vernesong/OpenClash' >>feeds.conf.default
+echo 'src-git mosdns https://github.com/sbwml/luci-app-mosdns' >>feeds.conf.default
+echo 'src-git homeproxy https://github.com/immortalwrt/homeproxy' >>feeds.conf.default
+echo 'src-git oaf https://github.com/destan19/OpenAppFilter' >>feeds.conf.default
+echo 'src-git adguardhome https://github.com/rufengsuixing/luci-app-adguardhome' >>feeds.conf.default
