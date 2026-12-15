@@ -1,14 +1,3 @@
-#
-# https://github.com/P3TERX/Actions-OpenWrt
-#
-# File: .github/workflows/istoreos-test.yml
-# Description: Build iStoreOS using GitHub Actions
-#
-# Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
-#
-# This is free software, licensed under the MIT License.
-# See /LICENSE for more information.
-#
 name: iStoreOS 固件编译流水线
 
 on:
@@ -21,14 +10,13 @@ on:
         default: 'true'
         type: boolean
 
-# 赋予完整权限
 permissions:
   contents: write
   actions: write
 
 env:
   REPO_URL: https://github.com/istoreos/istoreos
-  REPO_BRANCH: master 
+  REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: istoreos.config
   DIY_P1_SH: istor-part1.sh
@@ -41,202 +29,211 @@ env:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 350
     steps:
+      # 1. 检出当前仓库代码
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    # 1. 检出当前仓库代码
-    - name: Checkout
-      uses: actions/checkout@v4
+      # 2. 清理磁盘空间（保留系统原生 4G Swap）
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
 
-    # 2. 清理磁盘空间（已修正：保留系统原生 4G Swap）
-    - name: Free Disk Space (Ubuntu)
-      uses: jlumbroso/free-disk-space@main
-      with:
-        tool-cache: false
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
-        docker-images: true
-        swap-storage: false
+      # 3. 初始化编译环境，安装所有依赖工具
+      - name: Initialization environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown $USER:$GROUPS /workdir
 
-    # 3. 初始化编译环境，安装所有依赖工具
-    - name: Initialization environment
-      env:
-        DEBIAN_FRONTEND: noninteractive
-      run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        sudo docker image prune --all --force
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
-        sudo -E apt-get -qq autoremove --purge
-        sudo -E apt-get -qq clean
-        sudo timedatectl set-timezone "$TZ"
-        sudo mkdir -p /workdir
-        sudo chown $USER:$GROUPS /workdir
+      # 4. 克隆 iStoreOS 官方源码
+      - name: Clone source code
+        working-directory: /workdir
+        run: |
+          df -hT $PWD
+          git clone $REPO_URL -b $REPO_BRANCH openwrt
+          ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-    # 4. 克隆 iStoreOS 官方源码
-    - name: Clone source code
-      working-directory: /workdir
-      run: |
-        df -hT $PWD
-        git clone $REPO_URL -b $REPO_BRANCH openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+      # 4.5 强行植入 OpenClash 源码
+      - name: Add OpenClash source
+        run: |
+          cd openwrt
+          git clone --depth=1 -b master https://github.com/vernesong/OpenClash.git package/luci-app-openclash
 
-    # =================================================================
-    # 4.5 强行植入 OpenClash 源码
-    # =================================================================
-    - name: Add OpenClash source
-      run: |
-        cd openwrt
-        git clone --depth=1 -b master https://github.com/vernesong/OpenClash.git package/luci-app-openclash
+      # 5. 加载自定义 feeds 配置并执行 istor-part1.sh
+      - name: Load custom feeds
+        run: |
+          [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
+          chmod +x $DIY_P1_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P1_SH
 
-    # 5. 加载自定义 feeds 配置并执行 diy-part1.sh
-    - name: Load custom feeds
-      run: |
-        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-        chmod +x $DIY_P1_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P1_SH
+      # 6. 更新所有 feeds 源
+      - name: Update feeds
+        run: cd openwrt && ./scripts/feeds update -a
 
-    # 6. 更新所有 feeds 源
-    - name: Update feeds
-      run: cd openwrt && ./scripts/feeds update -a
+      # 7. 删除可能导致冲突的 mosdns 和 v2dat 插件
+      - name: Remove mosdns and v2dat
+        run: |
+          cd openwrt
+          rm -rf feeds/packages/net/mosdns
+          rm -rf feeds/packages/net/v2dat
+          rm -rf feeds/luci/applications/luci-app-mosdns
 
-    # 7. 删除可能导致冲突的 mosdns 和 v2dat 插件
-    - name: Remove mosdns and v2dat
-      run: |
-        cd openwrt
-        rm -rf feeds/packages/net/mosdns
-        rm -rf feeds/packages/net/v2dat
-        rm -rf feeds/luci/applications/luci-app-mosdns
+      # 8. 升级 Go 语言版本到 1.24.x
+      - name: Upgrade Go to 1.24.x
+        run: |
+          cd openwrt
+          rm -rf feeds/packages/lang/golang
+          git clone https://github.com/sbwml/packages_lang_golang -b 24.x feeds/packages/lang/golang
 
-    # 8. 升级 Go 语言版本到 1.24.x
-    - name: Upgrade Go to 1.24.x
-      run: |
-        cd openwrt
-        rm -rf feeds/packages/lang/golang
-        git clone https://github.com/sbwml/packages_lang_golang -b 24.x feeds/packages/lang/golang
+      # 9. 安装 feeds 中的所有软件包
+      - name: Install feeds
+        run: cd openwrt && ./scripts/feeds install -a
 
-    # 9. 安装 feeds 中的所有软件包
-    - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      # 10. 加载自定义配置并执行 diy-istoreos.sh
+      - name: Load custom configuration
+        run: |
+          [ -e files ] && mv files openwrt/files || true
+          [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config || true
+          
+          chmod +x $DIY_P2_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P2_SH || echo "⚠️ diy-istoreos.sh 执行有警告"
+          echo "✅ diy-istoreos.sh 执行完成"
+          
+          # 强制清理残留配置
+          sed -i 's/CONFIG_PACKAGE_mosdns=y/# CONFIG_PACKAGE_mosdns is not set/g' .config || true
+          sed -i 's/CONFIG_PACKAGE_v2dat=y/# CONFIG_PACKAGE_v2dat is not set/g' .config || true
+          sed -i 's/CONFIG_PACKAGE_luci-app-mosdns=y/# CONFIG_PACKAGE_luci-app-mosdns is not set/g' .config || true
+          
+          make defconfig
 
-    # 10. 加载自定义配置并执行 diy-istoreos.sh
-    - name: Load custom configuration
-      run: |
-        # 移动自定义 files 文件夹和配置文件
-        [ -e files ] && mv files openwrt/files || true
-        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config || true
-        
-        chmod +x $DIY_P2_SH
-        cd openwrt
-        
-        # 执行自定义脚本
-        $GITHUB_WORKSPACE/$DIY_P2_SH || echo "⚠️ diy-istoreos.sh 执行有警告"
-        
-        echo "✅ diy-istoreos.sh 执行完成"
-        
-        # 强制清理残留配置
-        sed -i 's/CONFIG_PACKAGE_mosdns=y/# CONFIG_PACKAGE_mosdns is not set/g' .config || true
-        sed -i 's/CONFIG_PACKAGE_v2dat=y/# CONFIG_PACKAGE_v2dat is not set/g' .config || true
-        sed -i 's/CONFIG_PACKAGE_luci-app-mosdns=y/# CONFIG_PACKAGE_luci-app-mosdns is not set/g' .config || true
-        
-        # 重新生成配置
-        make defconfig
+      # 11. 开启 SSH 调试通道（默认勾选开启，取消勾选则跳过）
+      - name: SSH connection to Actions
+        uses: mxschmitt/action-tmate@v3
+        if: github.event.inputs.ssh == 'true' || contains(github.event.action, 'ssh')
 
-    # 11. 开启 SSH 调试通道（可选）
-    - name: SSH connection to Actions
-      uses: mxschmitt/action-tmate@v3
-      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
+      # 12. 下载编译所需的源代码包
+      - name: Download package
+        id: package
+        run: |
+          cd openwrt
+          make download -j8
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
 
-    # 12. 下载编译所需的源代码包
-    - name: Download package
-      id: package
-      run: |
-        cd openwrt
-        make download -j8
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
+      # 12.5 叠加创建第二虚拟内存
+      - name: Allocate extra Swap space
+        run: |
+          sudo fallocate -l 8G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=8192 status=progress
+          sudo chmod 600 /swapfile_extra
+          sudo mkswap /swapfile_extra
+          sudo swapon /swapfile_extra
+          free -h
 
-    # 12.5 叠加创建第二虚拟内存（已避开 /swapfile 占用，带 dd 硬凿兜底）
-    - name: Allocate extra Swap space
-      run: |
-        sudo fallocate -l 8G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=8192 status=progress
-        sudo chmod 600 /swapfile_extra
-        sudo mkswap /swapfile_extra
-        sudo swapon /swapfile_extra
-        free -h
+      # 13. 编译固件
+      - name: Compile the firmware
+        id: compile
+        run: |
+          cd openwrt
+          echo -e "$(nproc) thread compile"
+          make -j$(nproc) || make -j1 V=s
+          echo "status=success" >> $GITHUB_OUTPUT
+          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
-    # 13. 编译固件（已修正：去套娃，失败即吐全日志）
-    - name: Compile the firmware
-      id: compile
-      run: |
-        cd openwrt
-        echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 V=s
-        echo "status=success" >> $GITHUB_OUTPUT
-        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
-        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
-        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+      # 14. 检查磁盘空间使用情况
+      - name: Check space usage
+        if: always()
+        run: df -hT
 
-    # 14. 检查磁盘空间使用情况
-    - name: Check space usage
-      if: (!cancelled())
-      run: df -hT
+      # 15. 上传 bin 目录（可选）
+      - name: Upload bin directory
+        uses: actions/upload-artifact@v4
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+        with:
+          name: iStoreOS_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: openwrt/bin
 
-    # 15. 上传 bin 目录（可选）
-    - name: Upload bin directory
-      uses: actions/upload-artifact@v4
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-      with:
-        name: iStoreOS_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: openwrt/bin
+      # 16. 整理固件文件
+      - name: Organize files
+        id: organize
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
+        run: |
+          cd openwrt/bin/targets/*/*
+          rm -rf packages
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          echo "status=success" >> $GITHUB_OUTPUT
 
-    # 16. 整理固件文件
-    - name: Organize files
-      id: organize
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
-      run: |
-        cd openwrt/bin/targets/*/*
-        rm -rf packages
-        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
-        echo "status=success" >> $GITHUB_OUTPUT
+      # 17. 上传固件到 Actions 附件
+      - name: Upload firmware directory
+        uses: actions/upload-artifact@v4
+        if: steps.organize.outputs.status == 'success'
+        with:
+          name: iStoreOS_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
 
-    # 17. 上传固件到 Actions 附件
-    - name: Upload firmware directory
-      uses: actions/upload-artifact@v4
-      if: steps.organize.outputs.status == 'success' && !cancelled()
-      with:
-        name: iStoreOS_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: ${{ env.FIRMWARE }}
+      # 18. 生成 Release Tag
+      - name: Generate release tag
+        id: tag
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
+        run: |
+          echo "release_tag=iStoreOS-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+          echo "iStoreOS 固件自动编译发布" > release.txt
+          echo "status=success" >> $GITHUB_OUTPUT
 
-    # 18. 生成 Release Tag
-    - name: Generate release tag
-      id: tag
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
-      run: |
-        echo "release_tag=iStoreOS-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-        touch release.txt
-        echo "status=success" >> $GITHUB_OUTPUT
+      # 19. 发布固件到 GitHub Releases
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.status == 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: ${{ env.FIRMWARE }}/*
 
-    # 19. 发布固件到 GitHub Releases
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@v2
-      if: steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: ${{ env.FIRMWARE }}/*
+      # 20. 发送 Telegram 编译结果通知（成功或失败均通知）
+      - name: 发送 Telegram 编译结果通知
+        if: always()
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "⚠️ 未配置 TELEGRAM_BOT_TOKEN 或 TELEGRAM_CHAT_ID，跳过通知。"
+            exit 0
+          fi
 
-    # 20. 发送 Telegram 编译成功通知
-    - name: 发送 Telegram 编译成功通知
-      if: success()
-      run: |
-        MSG="🅱️ 恭喜主人！iStoreOS 固件最新版编译完成！🎉%0A%0A⏰ 编译时间：$(date +'%Y-%m-%d %H:%M:%S')%0A🌐 日志与固件下载：https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-        
-        curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-          -H "Content-Type: application/x-www-form-urlencoded" \
-          --data-urlencode "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
-          --data-urlencode "text=${MSG}"
+          NOW_TIME=$(date +'%Y-%m-%d %H:%M:%S')
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/${{ steps.tag.outputs.release_tag }}"
+
+          if [ "$JOB_STATUS" = "success" ]; then
+            MSG="✅ iStoreOS 固件编译成功！"$'\n\n'"⏰ 完成时间：${NOW_TIME}"$'\n'"📦 Release 下载：${RELEASE_URL}"$'\n'"🌐 运行日志：${RUN_URL}"
+          else
+            MSG="❌ iStoreOS 固件编译失败（状态：${JOB_STATUS}）！"$'\n\n'"⏰ 结束时间：${NOW_TIME}"$'\n'"🌐 请查看报错日志：${RUN_URL}"
+          fi
+
+          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=${MSG}"
