@@ -15,8 +15,10 @@ sed -i '/openclash/d' feeds.conf.default
 sed -i '/diskman/d' feeds.conf.default
 sed -i '/unblockmusic/d' feeds.conf.default
 sed -i '/oaf/d' feeds.conf.default
+sed -i '/adguardhome/d' feeds.conf.default
 
-# 添加 ImmortalWrt 官方源未收录的第三方插件源（移除外部 oaf 源，改用天灵官方内置的 open-app-filter）
+# 添加 ImmortalWrt 官方源未收录的第三方插件源
 echo 'src-git openclash https://github.com/vernesong/OpenClash' >>feeds.conf.default
 echo 'src-git diskman https://github.com/lisaac/luci-app-diskman' >>feeds.conf.default
 echo 'src-git unblockmusic https://github.com/UnblockNeteaseMusic/luci-app-unblockneteasemusic' >>feeds.conf.default
+echo 'src-git adguardhome https://github.com/rufengsuixing/luci-app-adguardhome' >>feeds.conf.default
