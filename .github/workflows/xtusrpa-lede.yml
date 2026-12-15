@@ -2,7 +2,7 @@
 # https://github.com/P3TERX/Actions-OpenWrt
 #
 # File: .github/workflows/lede-test.yml
-# Description: Build OpenWrt using GitHub Actions
+# Description: 使用 GitHub Actions 自动编译 LEDE 固件
 #
 # Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
 #
@@ -12,212 +12,238 @@
 
 name: LEDE 固件编译流水线 (Node24 最新修复版)
 
+# 触发条件配置
 on:
-  repository_dispatch:
-  workflow_dispatch:
+  repository_dispatch: # 允许通过外部 API 事件触发
+  workflow_dispatch:   # 允许在 GitHub 网页端手动点击运行
     inputs:
       ssh:
-        description: 'SSH connection to Actions'
+        description: 'SSH connection to Actions' # 网页端勾选框名称
         required: false
-        default: 'true'
+        default: 'true'                          # 默认处于勾选状态（取消勾选则跳过 SSH）
         type: boolean
 
-# 显式赋予流水线完整的写入权限，确保清理旧 Release、旧运行记录和 Git Tags 时不会触发 403 错误
+# 显式赋予流水线完整的写入权限，确保清理旧 Release、旧运行记录和 Git Tags 时不会触发 403 权限错误
 permissions:
   contents: write
   actions: write
 
+# 全局环境变量配置
 env:
-  REPO_URL: https://github.com/coolsnowwolf/lede
-  REPO_BRANCH: master
-  FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: xtusrpa-lede.config
-  DIY_P1_SH: diy-lede-part.sh
-  DIY_P2_SH: diy-lede.sh
-  UPLOAD_BIN_DIR: false
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: true
-  TZ: Asia/Shanghai
+  REPO_URL: https://github.com/coolsnowwolf/lede # LEDE 官方源码仓库地址
+  REPO_BRANCH: master                            # 拉取的源码分支
+  FEEDS_CONF: feeds.conf.default                 # 自定义软件源配置文件名
+  CONFIG_FILE: xtusrpa-lede.config               # 自定义固件插件配置文件名
+  DIY_P1_SH: diy-lede-part.sh                    # 更新 feeds 前执行的自定义脚本
+  DIY_P2_SH: diy-lede.sh                         # 加载配置后执行的自定义脚本
+  UPLOAD_BIN_DIR: false                          # 是否上传完整 bin 目录（含 ipk 软件包，体积较大，默认关闭）
+  UPLOAD_FIRMWARE: true                          # 是否上传最终固件到 Actions 附件（Artifacts）
+  UPLOAD_RELEASE: true                           # 是否自动发布固件到 GitHub Releases 页面
+  TZ: Asia/Shanghai                              # 时区设置（北京时间）
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-22.04 # 编译宿主机系统版本（对 LEDE 兼容性最佳）
 
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
+      # 1. 检出当前 GitHub 仓库里的配置文件和脚本
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    - name: Free Disk Space (Ubuntu)
-      uses: jlumbroso/free-disk-space@main
-      with:
-        tool-cache: false
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
-        docker-images: true
-        swap-storage: true
+      # 2. 清理 Ubuntu 构建机冗余预装软件，腾出充足硬盘空间（保留系统原生 Swap）
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
 
-    - name: Initialization environment
-      env:
-        DEBIAN_FRONTEND: noninteractive
-      run: |
-        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-        sudo docker image prune --all --force
-        sudo -E apt-get -qq update
-        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
-        sudo -E apt-get -qq autoremove --purge
-        sudo -E apt-get -qq clean
-        sudo timedatectl set-timezone "$TZ"
-        sudo mkdir -p /workdir
-        sudo chown $USER:$GROUPS /workdir
+      # 3. 初始化编译环境，安装编译 OpenWrt/LEDE 所需的全部依赖工具包并设置时区
+      - name: Initialization environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown $USER:$GROUPS /workdir
 
-    - name: Clone source code
-      working-directory: /workdir
-      run: |
-        df -hT $PWD
-        git clone $REPO_URL -b $REPO_BRANCH openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+      # 4. 克隆 LEDE 官方源代码到 /workdir/openwrt，并建立软链接到工作目录
+      - name: Clone source code
+        working-directory: /workdir
+        run: |
+          df -hT $PWD
+          git clone $REPO_URL -b $REPO_BRANCH openwrt
+          ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-    - name: Load custom feeds
-      run: |
-        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-        chmod +x $DIY_P1_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P1_SH
+      # 5. 加载自定义 feeds.conf.default 并执行第一阶段自定义脚本（diy-lede-part.sh）
+      - name: Load custom feeds
+        run: |
+          [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
+          chmod +x $DIY_P1_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P1_SH
 
-    - name: Update feeds
-      run: cd openwrt && ./scripts/feeds update -a
+      # 6. 更新所有软件源（feeds）索引
+      - name: Update feeds
+        run: cd openwrt && ./scripts/feeds update -a
 
-    - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      # 7. 安装所有软件源（feeds）中的软件包定义
+      - name: Install feeds
+        run: cd openwrt && ./scripts/feeds install -a
 
-    - name: Load custom configuration
-      run: |
-        [ -e files ] && mv files openwrt/files
-        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
-        chmod +x $DIY_P2_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P2_SH
+      # 8. 加载自定义固件配置（xtusrpa-lede.config）、自定义文件（files）并执行第二阶段脚本（diy-lede.sh）
+      - name: Load custom configuration
+        run: |
+          [ -e files ] && mv files openwrt/files || true
+          [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
+          chmod +x $DIY_P2_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P2_SH
 
-    - name: SSH connection to Actions
-      uses: mxschmitt/action-tmate@v3
-      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
-      
-    - name: Download package
-      id: package
-      run: |
-        cd openwrt
-        make defconfig
-        make download -j8
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
+      # 9. 开启 SSH 调试通道（默认勾选开启，方便通过 tmate 终端连入调整配置；取消勾选则直接跳过）
+      - name: SSH connection to Actions
+        uses: mxschmitt/action-tmate@v3
+        if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
 
-    - name: Compile the firmware
-      id: compile
-      run: |
-        cd openwrt
-        echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 || make -j1 V=s
-        echo "status=success" >> $GITHUB_OUTPUT
-        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
-        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
-        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+      # 10. 补全配置依赖（make defconfig）并多线程预下载所有编译源码包，同时清理损坏的残缺包
+      - name: Download package
+        id: package
+        run: |
+          cd openwrt
+          make defconfig
+          make download -j8
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
 
-    - name: Check space usage
-      if: (!cancelled())
-      run: df -hT
+      # 11. 多线程正式编译固件（若多线程出错则自动降级为单线程输出详细报错日志），并提取设备名和日期
+      - name: Compile the firmware
+        id: compile
+        run: |
+          cd openwrt
+          echo -e "$(nproc) thread compile"
+          make -j$(nproc) || make -j1 || make -j1 V=s
+          echo "status=success" >> $GITHUB_OUTPUT
+          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
-    - name: Upload bin directory
-      uses: actions/upload-artifact@v4
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-      with:
-        name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: openwrt/bin
+      # 12. 打印编译完成后的磁盘空间占用情况（无论成功或失败均执行）
+      - name: Check space usage
+        if: (!cancelled())
+        run: df -hT
 
-    - name: Organize files
-      id: organize
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
-      run: |
-        cd openwrt/bin/targets/*/*
-        rm -rf packages
-        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
-        echo "status=success" >> $GITHUB_OUTPUT
+      # 13. 上传完整 bin 目录到 Actions 附件（仅当 UPLOAD_BIN_DIR 设为 true 时执行）
+      - name: Upload bin directory
+        uses: actions/upload-artifact@v4
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+        with:
+          name: LEDE_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: openwrt/bin
 
-    - name: Upload firmware directory
-      uses: actions/upload-artifact@v4
-      if: steps.organize.outputs.status == 'success' && !cancelled()
-      with:
-        name: LEDE_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: ${{ env.FIRMWARE }}
+      # 14. 整理固件目录：删除 packages 文件夹，并将所有 openwrt- 开头的文件批量重命名为 lede- 开头
+      - name: Organize files
+        id: organize
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+        run: |
+          cd openwrt/bin/targets/*/*
+          rm -rf packages
+          for f in openwrt-*; do
+            [ -e "$f" ] && mv "$f" "lede-${f#openwrt-}"
+          done
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          echo "status=success" >> $GITHUB_OUTPUT
 
-    - name: Generate release tag
-      id: tag
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
-      run: |
-        echo "release_tag=LEDE-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-        touch release.txt
-        echo "status=success" >> $GITHUB_OUTPUT
+      # 15. 上传整理后的固件文件到 Actions 运行页面的 Artifacts 附件
+      - name: Upload firmware directory
+        uses: actions/upload-artifact@v4
+        if: steps.organize.outputs.status == 'success' && !cancelled()
+        with:
+          name: LEDE_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
 
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@v2
-      if: steps.compile.outputs.status == 'success' && steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        name: LEDE 固件 ${{ steps.tag.outputs.release_tag }}
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: ${{ env.FIRMWARE }}/*
+      # 16. 生成 Release 版本标签名（格式如 LEDE-2026.12.15-1824）和发布说明文件
+      - name: Generate release tag
+        id: tag
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+        run: |
+          echo "release_tag=LEDE-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+          echo "LEDE 固件自动编译发布" > release.txt
+          echo "status=success" >> $GITHUB_OUTPUT
 
-    - name: Delete workflow runs
-      uses: Mattraks/delete-workflow-runs@v2
-      with:
-        retain_days: 0
-        keep_minimum_runs: 2
+      # 17. 将重命名后的固件正式发布到仓库的 GitHub Releases 页面
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@v2
+        if: steps.compile.outputs.status == 'success' && steps.tag.outputs.status == 'success' && !cancelled()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          name: LEDE 固件 ${{ steps.tag.outputs.release_tag }}
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: ${{ env.FIRMWARE }}/*
 
-    - name: Remove old Releases
-      uses: actions/github-script@v7
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
-      with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        script: |
-          const { data: releases } = await github.rest.repos.listReleases({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-          });
-          
-          const KEEP_LATEST = 10;
-          
-          if (releases.length > KEEP_LATEST) {
-            for (let i = KEEP_LATEST; i < releases.length; i++) {
-              const release = releases[i];
-              console.log(`正在删除旧版本: ${release.tag_name}`);
-              
-              await github.rest.repos.deleteRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: release.id
-              });
-              
-              try {
-                await github.rest.git.deleteRef({
+      # 18. 自动清理旧的 Actions 运行日志记录（仅保留最近 2 次记录，保持页面整洁）
+      - name: Delete workflow runs
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          retain_days: 0
+          keep_minimum_runs: 2
+
+      # 19. 自动清理旧的 Releases 历史版本及对应 Git 标签（默认保留最新的 10 个版本）
+      - name: Remove old Releases
+        uses: actions/github-script@v7
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            });
+            
+            const KEEP_LATEST = 10;
+            
+            if (releases.length > KEEP_LATEST) {
+              for (let i = KEEP_LATEST; i < releases.length; i++) {
+                const release = releases[i];
+                console.log(`正在删除旧版本: ${release.tag_name}`);
+                
+                await github.rest.repos.deleteRelease({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  ref: `tags/${release.tag_name}`
+                  release_id: release.id
                 });
-                console.log(`成功删除标签: ${release.tag_name}`);
-              } catch (error) {
-                console.log(`删除标签失败 (可能已被删除): ${error.message}`);
+                
+                try {
+                  await github.rest.git.deleteRef({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    ref: `tags/${release.tag_name}`
+                  });
+                  console.log(`成功删除标签: ${release.tag_name}`);
+                } catch (error) {
+                  console.log(`删除标签失败 (可能已被删除): ${error.message}`);
+                }
               }
+            } else {
+              console.log("当前版本数量未超过保留限制，无需清理。");
             }
-          } else {
-            console.log("当前版本数量未超过保留限制，无需清理。");
-          }
-    - name: 发送 Telegram 编译成功通知
-      if: success()
-      run: |
-          MSG="🅱️ 恭喜主人！LEDE固件最新版编译完成！🎉%0A%0A⏰ 编译时间：$(date -d '8 hour' +'%Y-%m-%d %H:%M:%S')%0A🌐 日志与固件下载：https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      # 20. 编译全部完成后，通过 Telegram 机器人发送完成通知与下载链接
+      - name: 发送 Telegram 编译成功通知
+        if: success()
+        run: |
+          MSG="🅱️ 恭喜主人！LEDE固件最新版编译完成！🎉%0A%0A⏰ 编译时间：$(date +'%Y-%m-%d %H:%M:%S')%0A🌐 日志与固件下载：https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           
           curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             -d "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
