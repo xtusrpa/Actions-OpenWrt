@@ -1,4 +1,4 @@
-name: iStoreOS 最新固件编译
+name: iStoreOS 固件编译流水线
 
 on:
   repository_dispatch:
@@ -17,7 +17,6 @@ permissions:
 env:
   REPO_URL: https://github.com/istoreos/istoreos
   REPO_BRANCH: master
-  FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: istoreos.config
   DIY_P1_SH: istor-part1.sh
   DIY_P2_SH: diy-istoreos.sh
@@ -88,11 +87,10 @@ jobs:
           rm -rf package/luci-app-openclash
           git clone --depth=1 -b master https://github.com/vernesong/OpenClash.git package/luci-app-openclash
 
-      # 5. 加载自定义 feeds 配置并执行 istor-part1.sh
+      # 5. 保留官方原生 feeds.conf.default，仅执行 istor-part1.sh 追加第三方插件源
       - name: Load custom feeds
         run: |
           cd $GITHUB_WORKSPACE
-          [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" openwrt/feeds.conf.default
           if [ -e "$DIY_P1_SH" ]; then
             chmod +x "$DIY_P1_SH"
             cd openwrt
@@ -111,18 +109,11 @@ jobs:
           rm -rf feeds/packages/net/v2dat
           rm -rf feeds/luci/applications/luci-app-mosdns
 
-      # 8. 升级 Go 语言版本到 1.24.x（默认注释保留 iStoreOS 原生 Go；如需新版 Go 取消下面 4 行注释）
-      # - name: Upgrade Go to 1.24.x
-      #   run: |
-      #     cd openwrt
-      #     rm -rf feeds/packages/lang/golang
-      #     git clone https://github.com/sbwml/packages_lang_golang -b 24.x feeds/packages/lang/golang
-
-      # 9. 安装 feeds 中的所有软件包
+      # 8. 安装 feeds 中的所有软件包
       - name: Install feeds
         run: cd openwrt && ./scripts/feeds install -a
 
-      # 10. 加载自定义配置并执行 diy-istoreos.sh
+      # 9. 加载自定义配置并执行 diy-istoreos.sh
       - name: Load custom configuration
         run: |
           cd $GITHUB_WORKSPACE
@@ -137,19 +128,18 @@ jobs:
           fi
           
           cd $GITHUB_WORKSPACE/openwrt
-          # 强制清理残留配置
           sed -i 's/CONFIG_PACKAGE_mosdns=y/# CONFIG_PACKAGE_mosdns is not set/g' .config || true
           sed -i 's/CONFIG_PACKAGE_v2dat=y/# CONFIG_PACKAGE_v2dat is not set/g' .config || true
           sed -i 's/CONFIG_PACKAGE_luci-app-mosdns=y/# CONFIG_PACKAGE_luci-app-mosdns is not set/g' .config || true
           
           make defconfig
 
-      # 11. 开启 SSH 调试通道（默认勾选开启，取消勾选则跳过）
+      # 10. 开启 SSH 调试通道（默认勾选开启，取消勾选则跳过）
       - name: SSH connection to Actions
         uses: mxschmitt/action-tmate@v3
         if: github.event.inputs.ssh == 'true' || contains(github.event.action, 'ssh')
 
-      # 12. 下载编译所需的源代码包
+      # 11. 下载编译所需的源代码包
       - name: Download package
         id: package
         run: |
@@ -158,7 +148,7 @@ jobs:
           find dl -size -1024c -exec ls -l {} \;
           find dl -size -1024c -exec rm -f {} \;
 
-      # 12.5 叠加创建第二虚拟内存
+      # 11.5 叠加创建第二虚拟内存
       - name: Allocate extra Swap space
         run: |
           sudo fallocate -l 8G /swapfile_extra || sudo dd if=/dev/zero of=/swapfile_extra bs=1M count=8192 status=progress
@@ -167,7 +157,7 @@ jobs:
           sudo swapon /swapfile_extra
           free -h
 
-      # 13. 编译固件（兼容 CMake 3.31.3 与 istoreos-25.12 的 ucode 动态库路径）
+      # 12. 编译固件
       - name: Compile the firmware
         id: compile
         run: |
@@ -177,9 +167,8 @@ jobs:
           ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
           staging_dir/host/bin/cmake --version
 
-          # 预先编译 host 版 ucode，并将生成的动态库软链接至系统标准库目录，解决 luci-base 打包报错
-          make package/utils/ucode/host/compile -j$(nproc)
-          sudo ln -sf /workdir/openwrt/staging_dir/host/lib/libucode.so* /usr/local/lib/
+          # 预注册 host 动态库搜索路径
+          echo "/workdir/openwrt/staging_dir/host/lib" | sudo tee /etc/ld.so.conf.d/openwrt-host.conf
           sudo ldconfig
 
           make -j$(nproc) || make -j1 V=s
@@ -188,12 +177,12 @@ jobs:
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
-      # 14. 检查磁盘空间使用情况
+      # 13. 检查磁盘空间使用情况
       - name: Check space usage
         if: always()
         run: df -hT
 
-      # 15. 上传 bin 目录（可选）
+      # 14. 上传 bin 目录（可选）
       - name: Upload bin directory
         uses: actions/upload-artifact@v4
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
@@ -201,7 +190,7 @@ jobs:
           name: iStoreOS_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin
 
-      # 16. 整理固件文件
+      # 15. 整理固件文件
       - name: Organize files
         id: organize
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
@@ -211,7 +200,7 @@ jobs:
           echo "FIRMWARE=$PWD" >> $GITHUB_ENV
           echo "status=success" >> $GITHUB_OUTPUT
 
-      # 17. 上传固件到 Actions 附件
+      # 16. 上传固件到 Actions 附件
       - name: Upload firmware directory
         uses: actions/upload-artifact@v4
         if: steps.organize.outputs.status == 'success'
@@ -219,7 +208,7 @@ jobs:
           name: iStoreOS_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}
 
-      # 18. 生成 Release Tag
+      # 17. 生成 Release Tag
       - name: Generate release tag
         id: tag
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
@@ -228,7 +217,7 @@ jobs:
           echo "iStoreOS 固件自动编译发布" > release.txt
           echo "status=success" >> $GITHUB_OUTPUT
 
-      # 19. 发布固件到 GitHub Releases
+      # 18. 发布固件到 GitHub Releases
       - name: Upload firmware to release
         uses: softprops/action-gh-release@v2
         if: steps.tag.outputs.status == 'success'
@@ -239,7 +228,7 @@ jobs:
           body_path: release.txt
           files: ${{ env.FIRMWARE }}/*
 
-      # 20. 发送 Telegram 编译结果通知（成功或失败均通知）
+      # 19. 发送 Telegram 编译结果通知（成功或失败均通知）
       - name: 发送 Telegram 编译结果通知
         if: always()
         env:
