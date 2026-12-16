@@ -52,7 +52,7 @@ echo "✅ 自定义 uci-defaults 注入完毕"
 
 
 # =================================================================
-# 2. 第三方应用包拉取 (已由 istor-part1.sh 通过 feeds 管理，此处清理同名残留避免冲突)
+# 2. 第三方应用包清理 (已由 istor-part1.sh 通过 feeds 管理，清理同名残留避免冲突)
 # =================================================================
 rm -rf package/luci-app-unblockneteasemusic
 rm -rf package/luci-app-adguardhome
@@ -72,7 +72,7 @@ echo "✅ 核心二进制文件注入完毕"
 
 
 # =================================================================
-# 4. 修复 CMake 3.31 版本限制报错
+# 4. 兼容性修复（CMake 3.31 与 ucode 字节码预编译）
 # =================================================================
 mkdir -p staging_dir/host/bin
 if [ -x /usr/local/bin/cmake ]; then
@@ -80,3 +80,6 @@ if [ -x /usr/local/bin/cmake ]; then
 fi
 
 find feeds/luci -name "CMakeLists.txt" -exec sed -i 's/cmake_minimum_required(VERSION 3\.[3-9][0-9]*)/cmake_minimum_required(VERSION 3.26)/g' {} +
+
+# 跳过新版 LuCI 的 ucode 字节码预编译，避免 iStoreOS 底座旧版 ucode 报错
+sed -i 's/ucode -T.*mv "\$\$src.o" "\$\$src"/true/g' feeds/luci/luci.mk || true
