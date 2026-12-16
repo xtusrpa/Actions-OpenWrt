@@ -91,11 +91,12 @@ jobs:
       # 5. 加载自定义 feeds 配置并执行 istor-part1.sh
       - name: Load custom feeds
         run: |
-          [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-          if [ -e $DIY_P1_SH ]; then
-            chmod +x $DIY_P1_SH
+          cd $GITHUB_WORKSPACE
+          [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" openwrt/feeds.conf.default
+          if [ -e "$DIY_P1_SH" ]; then
+            chmod +x "$DIY_P1_SH"
             cd openwrt
-            $GITHUB_WORKSPACE/$DIY_P1_SH
+            "$GITHUB_WORKSPACE/$DIY_P1_SH"
           fi
 
       # 6. 更新所有 feeds 源
@@ -124,13 +125,14 @@ jobs:
       # 10. 加载自定义配置并执行 diy-istoreos.sh
       - name: Load custom configuration
         run: |
+          cd $GITHUB_WORKSPACE
           [ -e files ] && mv files openwrt/files || true
-          [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config || true
+          [ -e "$CONFIG_FILE" ] && mv "$CONFIG_FILE" openwrt/.config || true
           
-          if [ -e $DIY_P2_SH ]; then
-            chmod +x $DIY_P2_SH
+          if [ -e "$DIY_P2_SH" ]; then
+            chmod +x "$DIY_P2_SH"
             cd openwrt
-            $GITHUB_WORKSPACE/$DIY_P2_SH || echo "⚠️ diy-istoreos.sh 执行有警告"
+            "$GITHUB_WORKSPACE/$DIY_P2_SH" || echo "⚠️ diy-istoreos.sh 执行有警告"
             echo "✅ diy-istoreos.sh 执行完成"
           fi
           
@@ -165,12 +167,15 @@ jobs:
           sudo swapon /swapfile_extra
           free -h
 
-      # 13. 编译固件
+      # 13. 编译固件（先编完 host 工具，再用系统 CMake 3.31.3 替换自带的 3.26.0，彻底解决 CMake 版本报错）
       - name: Compile the firmware
         id: compile
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
+          make tools/install -j$(nproc)
+          ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
+          staging_dir/host/bin/cmake --version
           make -j$(nproc) || make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
