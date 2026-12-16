@@ -167,7 +167,7 @@ jobs:
           sudo swapon /swapfile_extra
           free -h
 
-      # 13. 编译固件（先编完 host 工具，再用系统 CMake 3.31.3 替换自带的 3.26.0，彻底解决 CMake 版本报错）
+      # 13. 编译固件（替换 CMake 3.31.3 并注册 host 动态库路径解决 ucode 报错）
       - name: Compile the firmware
         id: compile
         run: |
@@ -176,6 +176,12 @@ jobs:
           make tools/install -j$(nproc)
           ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
           staging_dir/host/bin/cmake --version
+
+          # 将 OpenWrt host 动态库目录加入系统共享库路径，解决 luci-base 打包时 ucode 找不到 libucode.so 的报错
+          echo "/workdir/openwrt/staging_dir/host/lib" | sudo tee /etc/ld.so.conf.d/openwrt-host.conf
+          sudo ldconfig
+          export LD_LIBRARY_PATH="/workdir/openwrt/staging_dir/host/lib:${LD_LIBRARY_PATH}"
+
           make -j$(nproc) || make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
