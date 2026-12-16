@@ -1,5 +1,5 @@
 #!/bin/bash
-# iStoreOS DIY Script Part 2
+# iStoreOS DIY Script Part 2 (适配 istoreos-25.12)
 
 # =================================================================
 # 1. 预设系统配置 (uci-defaults 注入机制)
@@ -52,7 +52,7 @@ echo "✅ 自定义 uci-defaults 注入完毕"
 
 
 # =================================================================
-# 2. 第三方应用包清理 (已由 istor-part1.sh 通过 feeds 管理，清理同名残留避免冲突)
+# 2. 第三方应用包清理 (由 istor-part1.sh 通过 feeds 管理，清理同名残留避免冲突)
 # =================================================================
 rm -rf package/luci-app-unblockneteasemusic
 rm -rf package/luci-app-adguardhome
@@ -69,17 +69,3 @@ rm -f /tmp/clash_meta.tar.gz
 chmod +x files/etc/openclash/core/clash_meta
 
 echo "✅ 核心二进制文件注入完毕"
-
-
-# =================================================================
-# 4. 兼容性修复（CMake 与 ucode 字节码预编译双保险）
-# =================================================================
-mkdir -p staging_dir/host/bin
-if [ -x /usr/local/bin/cmake ]; then
-    ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
-fi
-
-find feeds/luci -name "CMakeLists.txt" -exec sed -i 's/cmake_minimum_required(VERSION 3\.[3-9][0-9]*)/cmake_minimum_required(VERSION 3.26)/g' {} +
-
-# 若仍存在 ucode 字节码预编译指令，直接替换为无操作命令（-k 参数匹配任意转义）
-sed -i '/ucode -T/c\\ttrue' feeds/luci/luci.mk || true
