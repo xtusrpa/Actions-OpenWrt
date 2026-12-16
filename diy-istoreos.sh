@@ -15,7 +15,7 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-custom-settings
 
-# --- 帝王级旁路由网络配置 ---
+# --- 旁路由网络配置 ---
 cat << "EOF" > files/etc/uci-defaults/99-custom-network
 #!/bin/sh
 # 强制静态 IP
@@ -33,11 +33,15 @@ uci add_list network.lan.dns='202.99.224.8'
 # 关闭 IPv4 DHCP
 uci set dhcp.lan.ignore='1'
 
-# 【极其关键】彻底阉割 odhcpd 的 IPv6 路由宣告能力
+# 彻底关闭 odhcpd 的 IPv6 路由宣告能力，避免抢占主路由 IPv6
 uci set dhcp.lan.ra='disabled'
 uci set dhcp.lan.dhcpv6='disabled'
 uci set dhcp.lan.ndp='disabled'
 
+# 开启 LAN 区域动态伪装（解决单臂旁路由异步路由丢包问题）
+uci set firewall.@zone[0].masq='1'
+
+uci commit firewall
 uci commit dhcp
 uci commit network
 exit 0
@@ -48,35 +52,31 @@ echo "✅ 自定义 uci-defaults 注入完毕"
 
 
 # =================================================================
-# 2. 第三方应用包拉取 (App Clones)
+# 2. 第三方应用包拉取 (已由 istor-part1.sh 通过 feeds 管理，此处清理同名残留避免冲突)
 # =================================================================
-
-# 解锁网易云灰色歌曲 UI
-git clone https://github.com/UnblockNeteaseMusic/luci-app-unblockneteasemusic.git package/luci-app-unblockneteasemusic
-
-# AdGuard Home Web管理界面 (呼应 .config)
-git clone https://github.com/kongfl888/luci-app-adguardhome.git package/luci-app-adguardhome
+rm -rf package/luci-app-unblockneteasemusic
+rm -rf package/luci-app-adguardhome
 
 
 # =================================================================
 # 3. 核心驱动强行注入 (Files Overlay)
 # =================================================================
-
-# OpenClash Meta内核预置 (利用 files 机制100%稳妥映射)
 mkdir -p files/etc/openclash/core
-
-# 加上 -k 参数防止部分编译机本地 SSL 证书旧导致 raw.github 拒绝连接
-wget -qO- -k https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-amd64.tar.gz | tar xOvz > files/etc/openclash/core/clash_meta
-
+wget -q --no-check-certificate https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-amd64.tar.gz -O /tmp/clash_meta.tar.gz
+tar -xzf /tmp/clash_meta.tar.gz -C /tmp/
+find /tmp -maxdepth 2 -type f -name "clash*" ! -name "*.tar.gz" -exec mv {} files/etc/openclash/core/clash_meta \;
+rm -f /tmp/clash_meta.tar.gz
 chmod +x files/etc/openclash/core/clash_meta
 
 echo "✅ 核心二进制文件注入完毕"
-# 1. 强制将 OpenWrt 内部工具链调用的 cmake 指向宿主机新装的 3.31+ 版本（防止编译出自带的 3.26.0 覆盖）
+
+
+# =================================================================
+# 4. 修复 CMake 3.31 版本限制报错
+# =================================================================
 mkdir -p staging_dir/host/bin
 if [ -x /usr/local/bin/cmake ]; then
     ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
 fi
 
-# 2. 双保险：把 feeds/luci 里硬性要求 CMake 3.31 的声明统一降回 3.26，彻底杜绝版本校验报错
 find feeds/luci -name "CMakeLists.txt" -exec sed -i 's/cmake_minimum_required(VERSION 3\.[3-9][0-9]*)/cmake_minimum_required(VERSION 3.26)/g' {} +
-
