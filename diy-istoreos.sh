@@ -72,7 +72,7 @@ echo "✅ 核心二进制文件注入完毕"
 
 
 # =================================================================
-# 4. 兼容性修复（CMake 3.31 与 ucode 字节码预编译）
+# 4. 兼容性修复（CMake 与 ucode 字节码预编译双保险）
 # =================================================================
 mkdir -p staging_dir/host/bin
 if [ -x /usr/local/bin/cmake ]; then
@@ -81,5 +81,5 @@ fi
 
 find feeds/luci -name "CMakeLists.txt" -exec sed -i 's/cmake_minimum_required(VERSION 3\.[3-9][0-9]*)/cmake_minimum_required(VERSION 3.26)/g' {} +
 
-# 跳过新版 LuCI 的 ucode 字节码预编译，避免 iStoreOS 底座旧版 ucode 报错
-sed -i 's/ucode -T.*mv "\$\$src.o" "\$\$src"/true/g' feeds/luci/luci.mk || true
+# 若仍存在 ucode 字节码预编译指令，直接替换为无操作命令（-k 参数匹配任意转义）
+sed -i '/ucode -T/c\\ttrue' feeds/luci/luci.mk || true
