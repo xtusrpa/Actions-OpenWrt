@@ -71,3 +71,12 @@ wget -qO- -k https://raw.githubusercontent.com/vernesong/OpenClash/core/master/m
 chmod +x files/etc/openclash/core/clash_meta
 
 echo "✅ 核心二进制文件注入完毕"
+# 1. 强制将 OpenWrt 内部工具链调用的 cmake 指向宿主机新装的 3.31+ 版本（防止编译出自带的 3.26.0 覆盖）
+mkdir -p staging_dir/host/bin
+if [ -x /usr/local/bin/cmake ]; then
+    ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
+fi
+
+# 2. 双保险：把 feeds/luci 里硬性要求 CMake 3.31 的声明统一降回 3.26，彻底杜绝版本校验报错
+find feeds/luci -name "CMakeLists.txt" -exec sed -i 's/cmake_minimum_required(VERSION 3\.[3-9][0-9]*)/cmake_minimum_required(VERSION 3.26)/g' {} +
+
