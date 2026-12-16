@@ -1,4 +1,4 @@
-name: iStoreOS 固件编译流水线
+name: iStoreOS 最新固件编译
 
 on:
   repository_dispatch:
