@@ -65,6 +65,7 @@ jobs:
           chmod +x /tmp/cmake.sh
           sudo /tmp/cmake.sh --skip-license --prefix=/usr/local
           rm -f /tmp/cmake.sh
+          sudo ln -sf /usr/local/bin/cmake /usr/bin/cmake
           hash -r
           cmake --version
 
@@ -80,19 +81,22 @@ jobs:
           git clone $REPO_URL -b $REPO_BRANCH openwrt
           ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
-      # 4.5 强行植入 OpenClash 源码
+      # 4.5 强行植入 OpenClash 源码（注意：istor-part1.sh 中不要重复添加 openclash 源）
       - name: Add OpenClash source
         run: |
           cd openwrt
+          rm -rf package/luci-app-openclash
           git clone --depth=1 -b master https://github.com/vernesong/OpenClash.git package/luci-app-openclash
 
       # 5. 加载自定义 feeds 配置并执行 istor-part1.sh
       - name: Load custom feeds
         run: |
           [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-          chmod +x $DIY_P1_SH
-          cd openwrt
-          $GITHUB_WORKSPACE/$DIY_P1_SH
+          if [ -e $DIY_P1_SH ]; then
+            chmod +x $DIY_P1_SH
+            cd openwrt
+            $GITHUB_WORKSPACE/$DIY_P1_SH
+          fi
 
       # 6. 更新所有 feeds 源
       - name: Update feeds
@@ -106,12 +110,12 @@ jobs:
           rm -rf feeds/packages/net/v2dat
           rm -rf feeds/luci/applications/luci-app-mosdns
 
-      # 8. 升级 Go 语言版本到 1.24.x
-      - name: Upgrade Go to 1.24.x
-        run: |
-          cd openwrt
-          rm -rf feeds/packages/lang/golang
-          git clone https://github.com/sbwml/packages_lang_golang -b 24.x feeds/packages/lang/golang
+      # 8. 升级 Go 语言版本到 1.24.x（默认注释保留 iStoreOS 原生 Go 避免引导报错；如需新版 Go 取消下面 4 行注释）
+      # - name: Upgrade Go to 1.24.x
+      #   run: |
+      #     cd openwrt
+      #     rm -rf feeds/packages/lang/golang
+      #     git clone https://github.com/sbwml/packages_lang_golang -b 24.x feeds/packages/lang/golang
 
       # 9. 安装 feeds 中的所有软件包
       - name: Install feeds
@@ -123,11 +127,14 @@ jobs:
           [ -e files ] && mv files openwrt/files || true
           [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config || true
           
-          chmod +x $DIY_P2_SH
-          cd openwrt
-          $GITHUB_WORKSPACE/$DIY_P2_SH || echo "⚠️ diy-istoreos.sh 执行有警告"
-          echo "✅ diy-istoreos.sh 执行完成"
+          if [ -e $DIY_P2_SH ]; then
+            chmod +x $DIY_P2_SH
+            cd openwrt
+            $GITHUB_WORKSPACE/$DIY_P2_SH || echo "⚠️ diy-istoreos.sh 执行有警告"
+            echo "✅ diy-istoreos.sh 执行完成"
+          fi
           
+          cd $GITHUB_WORKSPACE/openwrt
           # 强制清理残留配置
           sed -i 's/CONFIG_PACKAGE_mosdns=y/# CONFIG_PACKAGE_mosdns is not set/g' .config || true
           sed -i 's/CONFIG_PACKAGE_v2dat=y/# CONFIG_PACKAGE_v2dat is not set/g' .config || true
