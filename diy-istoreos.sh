@@ -69,3 +69,17 @@ rm -f /tmp/clash_meta.tar.gz
 chmod +x files/etc/openclash/core/clash_meta
 
 echo "✅ 核心二进制文件注入完毕"
+# 修复 gnutls 缺少 compile 和 missing 辅助脚本导致的 configure 报错
+GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
+if [ -f "$GNUTLS_MK" ]; then
+  # 1. 移除之前可能加过的 autoreconf
+  sed -i '/PKG_FIXUP:=autoreconf/d' "$GNUTLS_MK"
+
+  # 2. 只在第一次出现 eval $(call BuildPackage 之前插入一次 Build/Prepare
+  if ! grep -q "build-aux/compile" "$GNUTLS_MK"; then
+    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tmkdir -p $(PKG_BUILD_DIR)\/build-aux\n\tcp -f \/usr\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile\n\tcp -f \/usr\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing\n\tchmod +x $(PKG_BUILD_DIR)\/build-aux\/compile $(PKG_BUILD_DIR)\/build-aux\/missing\nendef\n\n&/' "$GNUTLS_MK"
+  fi
+
+  # 3. 打印确认（在 Actions 日志里看到这几行就说明注入成功）
+  grep -n -A 7 "define Build/Prepare" "$GNUTLS_MK"
+fi
