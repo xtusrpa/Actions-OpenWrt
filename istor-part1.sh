@@ -17,3 +17,10 @@ echo 'src-git unblockmusic https://github.com/UnblockNeteaseMusic/luci-app-unblo
 
 echo "=== 当前生效的 feeds.conf.default ==="
 cat feeds.conf.default
+
+# 修复 gnutls-3.8.10 报错：cannot find required auxiliary files: compile missing
+if [ -f feeds/packages/libs/gnutls/Makefile ]; then
+    grep -q "PKG_FIXUP:=autoreconf" feeds/packages/libs/gnutls/Makefile || \
+    sed -i '/include \$(INCLUDE_DIR)\/package.mk/a PKG_FIXUP:=autoreconf' feeds/packages/libs/gnutls/Makefile
+fi
+
