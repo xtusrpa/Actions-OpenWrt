@@ -167,9 +167,12 @@ jobs:
           ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
           staging_dir/host/bin/cmake --version
 
-          # 预注册 host 动态库搜索路径
-          echo "/workdir/openwrt/staging_dir/host/lib" | sudo tee /etc/ld.so.conf.d/openwrt-host.conf
+          # 把 host 和 hostpkg 两个动态库目录都加入系统搜索路径
+          printf "/workdir/openwrt/staging_dir/host/lib\n/workdir/openwrt/staging_dir/hostpkg/lib\n" | sudo tee /etc/ld.so.conf.d/openwrt-host.conf
           sudo ldconfig
+
+          # 运行时同步导出 LD_LIBRARY_PATH（即使库是编译中途才生成的也能立即找到）
+          export LD_LIBRARY_PATH="/workdir/openwrt/staging_dir/hostpkg/lib:/workdir/openwrt/staging_dir/host/lib:${LD_LIBRARY_PATH}"
 
           make -j$(nproc) || make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
