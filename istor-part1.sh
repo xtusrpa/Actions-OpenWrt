@@ -18,9 +18,18 @@ echo 'src-git unblockmusic https://github.com/UnblockNeteaseMusic/luci-app-unblo
 echo "=== 当前生效的 feeds.conf.default ==="
 cat feeds.conf.default
 
-# 修复 gnutls-3.8.10 报错：cannot find required auxiliary files: compile missing
+# 移除之前加的 autoreconf（它缺少 gl_LIBUNISTRING_OPTIONAL 宏会报错）
+sed -i '/PKG_FIXUP:=autoreconf/d' feeds/packages/libs/gnutls/Makefile
+
+# 在 gnutls configure 前直接把 automake 自带的 compile 和 missing 拷贝到 build-aux 目录
 if [ -f feeds/packages/libs/gnutls/Makefile ]; then
-    grep -q "PKG_FIXUP:=autoreconf" feeds/packages/libs/gnutls/Makefile || \
-    sed -i '/include \$(INCLUDE_DIR)\/package.mk/a PKG_FIXUP:=autoreconf' feeds/packages/libs/gnutls/Makefile
+  if ! grep -q "build-aux/compile" feeds/packages/libs/gnutls/Makefile; then
+    sed -i '/define Build\/Prepare/a \
+	$(call Build/Prepare/Default)\n\
+	mkdir -p $(PKG_BUILD_DIR)/build-aux\n\
+	cp -f /usr/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile\n\
+	cp -f /usr/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing\n\
+	chmod +x $(PKG_BUILD_DIR)/build-aux/compile $(PKG_BUILD_DIR)/build-aux/missing' feeds/packages/libs/gnutls/Makefile
+  fi
 fi
 
