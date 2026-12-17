@@ -21,15 +21,19 @@ cat feeds.conf.default
 # 移除之前加的 autoreconf（它缺少 gl_LIBUNISTRING_OPTIONAL 宏会报错）
 sed -i '/PKG_FIXUP:=autoreconf/d' feeds/packages/libs/gnutls/Makefile
 
-# 在 gnutls configure 前直接把 automake 自带的 compile 和 missing 拷贝到 build-aux 目录
-if [ -f feeds/packages/libs/gnutls/Makefile ]; then
-  if ! grep -q "build-aux/compile" feeds/packages/libs/gnutls/Makefile; then
-    sed -i '/define Build\/Prepare/a \
-	$(call Build/Prepare/Default)\n\
-	mkdir -p $(PKG_BUILD_DIR)/build-aux\n\
-	cp -f /usr/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile\n\
-	cp -f /usr/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing\n\
-	chmod +x $(PKG_BUILD_DIR)/build-aux/compile $(PKG_BUILD_DIR)/build-aux/missing' feeds/packages/libs/gnutls/Makefile
-  fi
-fi
+GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
+if [ -f "$GNUTLS_MK" ]; then
+  # 1. 移除之前可能加过的 autoreconf 和旧的补丁行
+  sed -i '/PKG_FIXUP:=autoreconf/d' "$GNUTLS_MK"
 
+  # 2. 直接在 Makefile 末尾追加/覆盖 Build/Prepare（不依赖原文件里有没有 define Build/Prepare）
+  #    在 eval $(call BuildPackage,...) 之前插入最稳妥
+  sed -i '/eval \$(call BuildPackage/i \
+define Build/Prepare\n\
+\t$(call Build/Prepare/Default)\n\
+\tmkdir -p $(PKG_BUILD_DIR)/build-aux\n\
+\tcp -f /usr/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/compile $(PKG_BUILD_DIR)/build-aux/compile\n\
+\tcp -f /usr/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing 2>/dev/null || cp -f $(STAGING_DIR_HOST)/share/automake-*/missing $(PKG_BUILD_DIR)/build-aux/missing\n\
+\tchmod +x $(PKG_BUILD_DIR)/build-aux/compile $(PKG_BUILD_DIR)/build-aux/missing\n\
+endef\n' "$GNUTLS_MK"
+fi
