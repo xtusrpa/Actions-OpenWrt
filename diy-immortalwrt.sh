@@ -36,12 +36,7 @@ mkdir -p files/etc/openclash/core
 echo "正在下载 OpenClash Meta 内核..."
 wget -qO- https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-amd64.tar.gz | tar xOvz > files/etc/openclash/core/clash_meta
 
-# 3. 下载 Premium (TUN) 内核
-# 作用: 从官方核心库下载用于接管全局流量的 TUN 闭源内核，解压并将核心文件提取重命名为 clash_tun，同样放入预置目录
-echo "正在下载 OpenClash TUN 内核..."
-wget -qO- https://raw.githubusercontent.com/vernesong/OpenClash/core/master/premium/clash-linux-amd64-2023.08.17.tar.gz | tar xOvz > files/etc/openclash/core/clash_tun
-
-# 4. 赋予内核文件可执行权限
+# 3. 赋予内核文件可执行权限
 # 作用: 给所有存入预置目录且名字以 clash 开头的文件赋予最高执行权限 (+x)，确保路由器开机后插件可以直接调用内核运行
 chmod +x files/etc/openclash/core/clash*
 
@@ -65,7 +60,7 @@ uci add_list network.lan.dns='202.99.224.68'
 uci add_list network.lan.dns='202.99.224.67'
 uci add_list network.lan.dns='202.99.224.8'
 
-# 如果你把它作为旁路由，防止和主路由冲突，可以取消下面这行的注释来关闭 DHCP
+# 如果你把它作为旁路由，防止和主路由冲突，关闭 DHCP
 uci set dhcp.lan.ignore='1' && uci commit dhcp
 
 # 提交保存网络配置
@@ -75,6 +70,10 @@ uci commit network
 rm -f /etc/uci-defaults/99-custom-network
 exit 0
 EOF
+
+# 赋予首次开机自动配置脚本可执行权限（必须保留，否则可能不会自动执行）
+chmod +x files/etc/uci-defaults/99-custom-network
+
 # 修复 Rust 编译时下载 CI LLVM 404 报错的问题
 sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/g' feeds/packages/lang/rust/Makefile
 sed -i 's/download-ci-llvm=true/download-ci-llvm=false/g' feeds/packages/lang/rust/Makefile
