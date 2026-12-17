@@ -83,3 +83,8 @@ if [ -f "$GNUTLS_MK" ]; then
   # 3. 打印确认（在 Actions 日志里看到这几行就说明注入成功）
   grep -n -A 7 "define Build/Prepare" "$GNUTLS_MK"
 fi
+# 让 curl 改用 openssl 而不是 mbedtls，避开 mbedTLS < 3.2.0 版本断层报错
+cat << "EOF" >> .config
+# CONFIG_LIBCURL_MBEDTLS is not set
+CONFIG_LIBCURL_OPENSSL=y
+EOF
