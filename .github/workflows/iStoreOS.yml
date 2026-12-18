@@ -46,7 +46,7 @@ jobs:
           docker-images: true
           swap-storage: false
 
-      # 3. 初始化编译环境，安装所有依赖工具并升级 CMake 到 3.31.3
+      # 3. 初始化编译环境，安装所有依赖工具并升级 CMake 与 Meson
       - name: Initialization environment
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -54,7 +54,7 @@ jobs:
           sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
           sudo -E apt-get -qq update
-          sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pip python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
           sudo -E apt-get -qq remove --purge -y cmake || true
           sudo -E apt-get -qq autoremove --purge
           sudo -E apt-get -qq clean
@@ -67,6 +67,10 @@ jobs:
           sudo ln -sf /usr/local/bin/cmake /usr/bin/cmake
           hash -r
           cmake --version
+
+          # 安装新版 Meson（解决 glib-2.88.1 要求 Meson >= 1.4.0 的报错）
+          sudo pip3 install --upgrade "meson>=1.4.0"
+          meson --version
 
           sudo timedatectl set-timezone "$TZ"
           sudo mkdir -p /workdir
@@ -166,6 +170,13 @@ jobs:
           make tools/install -j$(nproc)
           ln -sf /usr/local/bin/cmake staging_dir/host/bin/cmake
           staging_dir/host/bin/cmake --version
+
+          # 替换 staging_dir/host/bin/meson.py 为新版 meson，解决 glib-2.88.1 版本报错
+          MESON_BIN=$(which meson)
+          if [ -n "$MESON_BIN" ]; then
+            ln -sf "$MESON_BIN" staging_dir/host/bin/meson.py
+            staging_dir/host/bin/meson.py --version
+          fi
 
           # 把 host 和 hostpkg 两个动态库目录都加入系统搜索路径
           printf "/workdir/openwrt/staging_dir/host/lib\n/workdir/openwrt/staging_dir/hostpkg/lib\n" | sudo tee /etc/ld.so.conf.d/openwrt-host.conf
