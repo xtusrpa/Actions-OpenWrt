@@ -80,7 +80,7 @@ if [ -f "$GNUTLS_MK" ]; then
   sed -i '/PKG_FIXUP:=autoreconf/d' "$GNUTLS_MK"
 
   if ! grep -q "build-aux/compile" "$GNUTLS_MK"; then
-    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tmkdir -p $(PKG_BUILD_DIR)\/build-aux\n\tcp -f \/usr\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile\n\tcp -f \/usr\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing\n\tchmod +x $(PKG_BUILD_DIR)\/build-aux\/compile $(PKG_BUILD_DIR)\/build-aux\/missing\nendef\n\n&/' "$GNUTLS_MK"
+    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tmkdir -p $(PKG_BUILD_DIR)\/build-aux\n\tcp -f \/usr\/share\/automake-*\/compile$(PKG_BUILD_DIR)\/build-aux\/compile 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/compile$(PKG_BUILD_DIR)\/build-aux\/compile\n\tcp -f \/usr\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing 2>\/dev\/null \vert{}\vert{} cp -f$(STAGING_DIR_HOST)\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing\n\tchmod +x$(PKG_BUILD_DIR)\/build-aux\/compile $(PKG_BUILD_DIR)\/build-aux\/missing\nendef\n\n&/' "$GNUTLS_MK"
   fi
 
   grep -n -A 7 "define Build/Prepare" "$GNUTLS_MK"
@@ -117,18 +117,19 @@ if [ -f "$CURL_MK" ]; then
   fi
 fi
 
-# 修复 glib-2.88.1 要求 meson >= 1.4.0，而底座自带 meson 为 0.61.5 的版本断层报错
+# 修复 glib-2.88.1 要求 meson >= 1.4.0，而底座自带 meson 为 0.61.5 的版本断层报错（双重保险）
 GLIB2_MK="feeds/packages/libs/glib2/Makefile"
 if [ -f "$GLIB2_MK" ]; then
-  if ! grep -q "meson_version" "$GLIB2_MK"; then
-    cat << "EOF" >> "$GLIB2_MK"
+  # 清理之前可能追加过的旧定义，避免冲突
+  sed -i '/^define Build\/Prepare$/,/^endef$/d' "$GLIB2_MK"
+
+  cat << "EOF" >> "$GLIB2_MK"
 
 define Build/Prepare
 	$(call Build/Prepare/Default)
 	sed -i "s/meson_version.*/meson_version : '>= 0.60.0',/" $(PKG_BUILD_DIR)/meson.build
 endef
-EOF
-  fi
-fi
 
-echo "✅ gnutls、curl 与 glib2 编译补丁注入完毕"
+define Build/Configure
+	sed -i "s/meson_version.*/meson_version : '>= 0.60.0',/" $(PKG_BUILD_DIR)/meson.build
+	$(call Build/Configure/
