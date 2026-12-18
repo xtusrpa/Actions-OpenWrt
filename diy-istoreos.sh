@@ -102,9 +102,18 @@ if [ -f "$CURL_MK" ]; then
   sed -i 's/--with-openssl\([^=]\)/--with-openssl=$(STAGING_DIR)\/usr\1/g' "$CURL_MK"
   sed -i 's/--with-ssl\([^=]\)/--with-ssl=$(STAGING_DIR)\/usr\1/g' "$CURL_MK"
 
-  # 指定 pkg-config 路径，防止抓取到宿主机 host/lib
+  # 强制指定 pkg-config 只认目标机（musl），彻底屏蔽 host/lib
   if ! grep -q "ac_cv_path_PKG_CONFIG=" "$CURL_MK"; then
     sed -i '/CONFIGURE_VARS +=/a \	ac_cv_path_PKG_CONFIG=$(STAGING_DIR_HOST)/bin/pkg-config \\' "$CURL_MK"
+  fi
+  if ! grep -q "PKG_CONFIG_LIBDIR=" "$CURL_MK"; then
+    sed -i '/CONFIGURE_VARS +=/a \	PKG_CONFIG_LIBDIR=$(STAGING_DIR)/usr/lib/pkgconfig:$(STAGING_DIR)/usr/share/pkgconfig \\' "$CURL_MK"
+    sed -i '/CONFIGURE_VARS +=/a \	PKG_CONFIG_PATH=$(STAGING_DIR)/usr/lib/pkgconfig:$(STAGING_DIR)/usr/share/pkgconfig \\' "$CURL_MK"
+  fi
+
+  # 在 Build/Compile 前直接清理生成的 Makefile 和 .la 中混入的 staging_dir/host/lib
+  if ! grep -q "staging_dir/host/lib" "$CURL_MK"; then
+    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Compile\n\tfind $(PKG_BUILD_DIR) \\( -name "Makefile" -o -name "*.la" \\) -exec sed -i "s|-L[^ ]*staging_dir\/host\/lib||g; s|[^ ]*staging_dir\/host\/lib\/libcrypto.a|-lcrypto|g; s|[^ ]*staging_dir\/host\/lib\/libssl.a|-lssl|g" {} +\n\t$(call Build\/Compile\/Default)\nendef\n\n&/' "$CURL_MK"
   fi
 fi
 
