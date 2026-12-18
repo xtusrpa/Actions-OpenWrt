@@ -118,3 +118,10 @@ if [ -f "$CURL_MK" ]; then
 fi
 
 echo "✅ gnutls 与 curl 编译补丁注入完毕"
+# 修复 glib-2.88.1 要求 meson >= 1.4.0，而底座自带 meson 为 0.61.5 的版本断层报错
+GLIB2_MK="feeds/packages/libs/glib2/Makefile"
+if [ -f "$GLIB2_MK" ]; then
+  if ! grep -q "meson_version" "$GLIB2_MK"; then
+    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tsed -i "s\/meson_version.*\/meson_version : \x27>= 0.60.0\x27,\/" $(PKG_BUILD_DIR)\/meson.build\nendef\n\n&/' "$GLIB2_MK"
+  fi
+fi
