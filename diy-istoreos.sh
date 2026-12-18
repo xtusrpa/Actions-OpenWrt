@@ -69,36 +69,43 @@ rm -f /tmp/clash_meta.tar.gz
 chmod +x files/etc/openclash/core/clash_meta
 
 echo "✅ 核心二进制文件注入完毕"
+
+
+# =================================================================
+# 4. 底层依赖编译修复 (gnutls & curl)
+# =================================================================
 # 修复 gnutls 缺少 compile 和 missing 辅助脚本导致的 configure 报错
 GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
 if [ -f "$GNUTLS_MK" ]; then
-  # 1. 移除之前可能加过的 autoreconf
   sed -i '/PKG_FIXUP:=autoreconf/d' "$GNUTLS_MK"
 
-  # 2. 只在第一次出现 eval $(call BuildPackage 之前插入一次 Build/Prepare
   if ! grep -q "build-aux/compile" "$GNUTLS_MK"; then
     sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tmkdir -p $(PKG_BUILD_DIR)\/build-aux\n\tcp -f \/usr\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/compile $(PKG_BUILD_DIR)\/build-aux\/compile\n\tcp -f \/usr\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing 2>\/dev\/null || cp -f $(STAGING_DIR_HOST)\/share\/automake-*\/missing $(PKG_BUILD_DIR)\/build-aux\/missing\n\tchmod +x $(PKG_BUILD_DIR)\/build-aux\/compile $(PKG_BUILD_DIR)\/build-aux\/missing\nendef\n\n&/' "$GNUTLS_MK"
   fi
 
-  # 3. 打印确认（在 Actions 日志里看到这几行就说明注入成功）
   grep -n -A 7 "define Build/Prepare" "$GNUTLS_MK"
 fi
+
 # 让 curl 改用 openssl 而不是 mbedtls，避开 mbedTLS < 3.2.0 版本断层报错
 cat << "EOF" >> .config
 # CONFIG_LIBCURL_MBEDTLS is not set
 CONFIG_LIBCURL_OPENSSL=y
 EOF
+
 # 修复 curl 误链接 staging_dir/host/lib/libcrypto.a（宿主机 glibc 库）导致 undefined reference to __*_chk
 CURL_MK="feeds/packages/net/curl/Makefile"
 if [ -f "$CURL_MK" ]; then
-  # 1. 移除刚才无效的 FORTIFY_SOURCE 改动
   sed -i '/PKG_FORTIFY_SOURCE:=0/d' "$CURL_MK"
   sed -i 's/ -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0//g' "$CURL_MK"
 
-  # 2. 强制将 --with-openssl 指向目标系统目录 $(STAGING_DIR)/usr，避免 pkg-config 抓到 host/lib
-  sed -i 's/--with-openssl/--with-openssl=$(STAGING_DIR)\/usr/g' "$CURL_MK"
-  sed -i 's/--with-ssl/--with-ssl=$(STAGING_DIR)\/usr/g' "$CURL_MK"
+  # 仅在参数后面没有 "=" 时才追加 =$(STAGING_DIR)/usr，避免重复拼接
+  sed -i 's/--with-openssl\([^=]\)/--with-openssl=$(STAGING_DIR)\/usr\1/g' "$CURL_MK"
+  sed -i 's/--with-ssl\([^=]\)/--with-ssl=$(STAGING_DIR)\/usr\1/g' "$CURL_MK"
 
-  # 3. 过滤掉 lib/Makefile 和 configure 里可能混入的 staging_dir/host/lib
-  sed -i '/CONFIGURE_VARS +=/a \	ac_cv_path_PKG_CONFIG=$(STAGING_DIR_HOST)/bin/pkg-config \\' "$CURL_MK"
+  # 指定 pkg-config 路径，防止抓取到宿主机 host/lib
+  if ! grep -q "ac_cv_path_PKG_CONFIG=" "$CURL_MK"; then
+    sed -i '/CONFIGURE_VARS +=/a \	ac_cv_path_PKG_CONFIG=$(STAGING_DIR_HOST)/bin/pkg-config \\' "$CURL_MK"
+  fi
 fi
+
+echo "✅ gnutls 与 curl 编译补丁注入完毕"
