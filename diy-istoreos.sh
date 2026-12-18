@@ -88,3 +88,16 @@ cat << "EOF" >> .config
 # CONFIG_LIBCURL_MBEDTLS is not set
 CONFIG_LIBCURL_OPENSSL=y
 EOF
+# 修复 curl-8.24.0 在 musl 下链接时 undefined reference to `__*_chk` 报错
+CURL_MK="feeds/packages/net/curl/Makefile"
+if [ -f "$CURL_MK" ]; then
+  if ! grep -q "FORTIFY_SOURCE=0" "$CURL_MK"; then
+    # 1. 在 Makefile 顶部关闭 OpenWrt 默认注入的 fortify 保护
+    sed -i '1i PKG_FORTIFY_SOURCE:=0' "$CURL_MK"
+    # 2. 强制在 CFLAGS 中取消 _FORTIFY_SOURCE 宏定义
+    sed -i 's/TARGET_CFLAGS +=/TARGET_CFLAGS += -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 /g' "$CURL_MK"
+    if ! grep -q "TARGET_CFLAGS += -U_FORTIFY_SOURCE" "$CURL_MK"; then
+      sed -i '/CONFIGURE_ARGS +=/i TARGET_CFLAGS += -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0' "$CURL_MK"
+    fi
+  fi
+fi
