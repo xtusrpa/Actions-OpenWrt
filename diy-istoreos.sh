@@ -88,16 +88,17 @@ cat << "EOF" >> .config
 # CONFIG_LIBCURL_MBEDTLS is not set
 CONFIG_LIBCURL_OPENSSL=y
 EOF
-# 修复 curl-8.24.0 在 musl 下链接时 undefined reference to `__*_chk` 报错
+# 修复 curl 误链接 staging_dir/host/lib/libcrypto.a（宿主机 glibc 库）导致 undefined reference to __*_chk
 CURL_MK="feeds/packages/net/curl/Makefile"
 if [ -f "$CURL_MK" ]; then
-  if ! grep -q "FORTIFY_SOURCE=0" "$CURL_MK"; then
-    # 1. 在 Makefile 顶部关闭 OpenWrt 默认注入的 fortify 保护
-    sed -i '1i PKG_FORTIFY_SOURCE:=0' "$CURL_MK"
-    # 2. 强制在 CFLAGS 中取消 _FORTIFY_SOURCE 宏定义
-    sed -i 's/TARGET_CFLAGS +=/TARGET_CFLAGS += -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 /g' "$CURL_MK"
-    if ! grep -q "TARGET_CFLAGS += -U_FORTIFY_SOURCE" "$CURL_MK"; then
-      sed -i '/CONFIGURE_ARGS +=/i TARGET_CFLAGS += -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0' "$CURL_MK"
-    fi
-  fi
+  # 1. 移除刚才无效的 FORTIFY_SOURCE 改动
+  sed -i '/PKG_FORTIFY_SOURCE:=0/d' "$CURL_MK"
+  sed -i 's/ -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0//g' "$CURL_MK"
+
+  # 2. 强制将 --with-openssl 指向目标系统目录 $(STAGING_DIR)/usr，避免 pkg-config 抓到 host/lib
+  sed -i 's/--with-openssl/--with-openssl=$(STAGING_DIR)\/usr/g' "$CURL_MK"
+  sed -i 's/--with-ssl/--with-ssl=$(STAGING_DIR)\/usr/g' "$CURL_MK"
+
+  # 3. 过滤掉 lib/Makefile 和 configure 里可能混入的 staging_dir/host/lib
+  sed -i '/CONFIGURE_VARS +=/a \	ac_cv_path_PKG_CONFIG=$(STAGING_DIR_HOST)/bin/pkg-config \\' "$CURL_MK"
 fi
