@@ -72,7 +72,7 @@ echo "✅ 核心二进制文件注入完毕"
 
 
 # =================================================================
-# 4. 底层依赖编译修复 (gnutls & curl)
+# 4. 底层依赖编译修复 (gnutls, curl, glib2)
 # =================================================================
 # 修复 gnutls 缺少 compile 和 missing 辅助脚本导致的 configure 报错
 GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
@@ -117,11 +117,18 @@ if [ -f "$CURL_MK" ]; then
   fi
 fi
 
-echo "✅ gnutls 与 curl 编译补丁注入完毕"
 # 修复 glib-2.88.1 要求 meson >= 1.4.0，而底座自带 meson 为 0.61.5 的版本断层报错
 GLIB2_MK="feeds/packages/libs/glib2/Makefile"
 if [ -f "$GLIB2_MK" ]; then
   if ! grep -q "meson_version" "$GLIB2_MK"; then
-    sed -i '0,/eval \$(call BuildPackage/s//define Build\/Prepare\n\t$(call Build\/Prepare\/Default)\n\tsed -i "s\/meson_version.*\/meson_version : \x27>= 0.60.0\x27,\/" $(PKG_BUILD_DIR)\/meson.build\nendef\n\n&/' "$GLIB2_MK"
+    cat << "EOF" >> "$GLIB2_MK"
+
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	sed -i "s/meson_version.*/meson_version : '>= 0.60.0',/" $(PKG_BUILD_DIR)/meson.build
+endef
+EOF
   fi
 fi
+
+echo "✅ gnutls、curl 与 glib2 编译补丁注入完毕"
