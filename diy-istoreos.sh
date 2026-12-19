@@ -133,3 +133,14 @@ endef
 define Build/Configure
 	sed -i "s/meson_version.*/meson_version : '>= 0.60.0',/" $(PKG_BUILD_DIR)/meson.build
 	$(call Build/Configure/
+# 修复 irqbalance-1.9.5 打包时报错 missing dependencies for libglib-2.0.so.0
+IRQ_MK="feeds/packages/utils/irqbalance/Makefile"
+if [ -f "$IRQ_MK" ]; then
+  if ! grep -q "+glib2" "$IRQ_MK"; then
+    sed -i 's/DEPENDS:=.*/& +glib2/' "$IRQ_MK"
+  fi
+fi
+
+cat << "EOF" >> .config
+CONFIG_PACKAGE_glib2=y
+EOF
