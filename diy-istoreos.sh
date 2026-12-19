@@ -130,3 +130,14 @@ CONFIG_PACKAGE_glib2=y
 EOF
 
 echo "✅ gnutls、curl 与 irqbalance 编译补丁注入完毕"
+# 修复 glib2-gobject 打包时报错 missing dependencies for libffi.so.8
+GLIB2_MK="feeds/packages/libs/glib2/Makefile"
+if [ -f "$GLIB2_MK" ]; then
+  if ! grep -q "+libffi" "$GLIB2_MK"; then
+    sed -i 's/DEPENDS:=.*/& +libffi/' "$GLIB2_MK"
+  fi
+fi
+
+cat << "EOF" >> .config
+CONFIG_PACKAGE_libffi=y
+EOF
