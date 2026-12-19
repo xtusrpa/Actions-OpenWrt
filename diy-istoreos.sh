@@ -130,12 +130,21 @@ CONFIG_PACKAGE_glib2=y
 EOF
 
 echo "✅ gnutls、curl 与 irqbalance 编译补丁注入完毕"
-# 修复 glib2-gobject 打包时报错 missing dependencies for libffi.so.8
+# 精准修复 glib2-gobject 打包时报错 missing dependencies for libffi.so.8
 GLIB2_MK="feeds/packages/libs/glib2/Makefile"
 if [ -f "$GLIB2_MK" ]; then
-  if ! grep -q "+libffi" "$GLIB2_MK"; then
-    sed -i 's/DEPENDS:=.*/& +libffi/' "$GLIB2_MK"
+  # 仅在 Package/glib2-gobject 段落内给 DEPENDS 补上 +libffi（避免被主包的 +libffi 误判跳过）
+  sed -i '/^define Package\/glib2-gobject/,/^endef/ { /DEPENDS:=/ { /+libffi/! s/$/ +libffi/ } }' "$GLIB2_MK"
+
+  # 如果它原本压根没有 DEPENDS:= 行，就在 TITLE:= 后面插入一行 DEPENDS:=+libffi
+  if ! sed -n '/^define Package\/glib2-gobject/,/^endef/p' "$GLIB2_MK" | grep -q "DEPENDS:="; then
+    sed -i '/^define Package\/glib2-gobject/,/^endef/ { /TITLE:=/a \  DEPENDS:=+libffi
+    }' "$GLIB2_MK"
   fi
+
+  # 打印确认（在 Actions 日志里看到 +libffi 就说明补丁精准生效了）
+  echo "=== 检查 glib2-gobject 依赖 ==="
+  sed -n '/^define Package\/glib2-gobject/,/^endef/p' "$GLIB2_MK"
 fi
 
 cat << "EOF" >> .config
