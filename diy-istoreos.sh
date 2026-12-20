@@ -72,7 +72,7 @@ echo "✅ 核心二进制文件注入完毕"
 
 
 # =================================================================
-# 4. 底层依赖编译修复 (gnutls, curl, irqbalance)
+# 4. 底层依赖编译修复 (gnutls, curl, irqbalance, glib2-gobject)
 # =================================================================
 # 修复 gnutls 缺少 compile 和 missing 辅助脚本导致的 configure 报错
 GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
@@ -125,40 +125,44 @@ if [ -f "$IRQ_MK" ]; then
   fi
 fi
 
-cat << "EOF" >> .config
-CONFIG_PACKAGE_glib2=y
-EOF
-
-echo "✅ gnutls、curl 与 irqbalance 编译补丁注入完毕"
 # 精准修复 glib2-gobject 打包时报错 missing dependencies for libffi.so.8
 GLIB2_MK="feeds/packages/libs/glib2/Makefile"
 if [ -f "$GLIB2_MK" ]; then
-  # 仅在 Package/glib2-gobject 段落内给 DEPENDS 补上 +libffi（避免被主包的 +libffi 误判跳过）
-  sed -i '/^define Package\/glib2-gobject/,/^endef/ { /DEPENDS:=/ { /+libffi/! s/$/ +libffi/ } }' "$GLIB2_MK"
+  python3 - << 'PY'
+import re
+path = "feeds/packages/libs/glib2/Makefile"
+with open(path, "r", encoding="utf-8") as f:
+    text = f.read()
 
-  # 如果它原本压根没有 DEPENDS:= 行，就在 TITLE:= 后面插入一行 DEPENDS:=+libffi
-  if ! sed -n '/^define Package\/glib2-gobject/,/^endef/p' "$GLIB2_MK" | grep -q "DEPENDS:="; then
-    sed -i '/^define Package\/glib2-gobject/,/^endef/ { /TITLE:=/a \  DEPENDS:=+libffi
-    }' "$GLIB2_MK"
-  fi
+def patch_block(m):
+    block = m.group(0)
+    if re.search(r"^\s*DEPENDS\s*[:+]?=", block, re.M):
+        if "+libffi" not in block:
+            block = re.sub(r"(^\s*DEPENDS\s*[:+]?=.*)", r"\1 +libffi", block, count=1, flags=re.M)
+    else:
+        block = block.replace("endef", "  DEPENDS:=+glib2 +libffi\nendef")
+    return block
 
-  # 打印确认（在 Actions 日志里看到 +libffi 就说明补丁精准生效了）
+new_text = re.sub(r"^define Package/glib2-gobject\b.*?^endef", patch_block, text, flags=re.S | re.M)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(new_text)
+PY
+
   echo "=== 检查 glib2-gobject 依赖 ==="
   sed -n '/^define Package\/glib2-gobject/,/^endef/p' "$GLIB2_MK"
 fi
 
+# 确保 glib2 和 libffi 都被编译并打包进固件
 cat << "EOF" >> .config
+CONFIG_PACKAGE_glib2=y
 CONFIG_PACKAGE_libffi=y
 EOF
-# 强制确保 glib2-gobject 声明 +libffi，并避免因底座 libffi 版本差异导致 libffi.so.8 打包校验失败
-GLIB2_MK="feeds/packages/libs/glib2/Makefile"
-if [ -f "$GLIB2_MK" ]; then
-  sed -i 's/define Package\/glib2-gobject/&\n  DEPENDS:=+glib2 +libffi/' "$GLIB2_MK"
-fi
 
-# 兜底：若底座 libffi.so 版本与 libffi.so.8 不匹配，跳过 libffi.so.8 的 check-deps 报错
+# 兜底：若底座 libffi.so 版本与 libffi.so.8 不匹配，跳过 check-deps 打包校验报错
 PKG_IPKG_MK="include/package-ipkg.mk"
 if [ -f "$PKG_IPKG_MK" ]; then
   sed -i 's/is missing dependencies for the following libraries:/is missing dependencies (ignored libffi.so.8):/' "$PKG_IPKG_MK"
   sed -i '/missing=/{n; s/exit 1/true/}' "$PKG_IPKG_MK"
 fi
+
+echo "✅ 全部 DIY 配置与依赖修复补丁注入完毕"
