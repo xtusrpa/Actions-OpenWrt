@@ -72,7 +72,7 @@ echo "✅ 核心二进制文件注入完毕"
 
 
 # =================================================================
-# 4. 底层依赖编译修复 (gnutls, curl, irqbalance, glib2-gobject)
+# 4. 底层依赖编译修复 (gnutls, curl, irqbalance, glib2)
 # =================================================================
 # 修复 gnutls 缺少 compile 和 missing 辅助脚本导致的 configure 报错
 GNUTLS_MK="feeds/packages/libs/gnutls/Makefile"
@@ -125,32 +125,13 @@ if [ -f "$IRQ_MK" ]; then
   fi
 fi
 
-# 精准修复 glib2-gobject 打包时报错 missing dependencies for libffi.so.8
-GLIB2_MK="feeds/packages/libs/glib2/Makefile"
-if [ -f "$GLIB2_MK" ]; then
-  python3 - << 'PY'
-import re
-path = "feeds/packages/libs/glib2/Makefile"
-with open(path, "r", encoding="utf-8") as f:
-    text = f.read()
-
-def patch_block(m):
-    block = m.group(0)
-    if re.search(r"^\s*DEPENDS\s*[:+]?=", block, re.M):
-        if "+libffi" not in block:
-            block = re.sub(r"(^\s*DEPENDS\s*[:+]?=.*)", r"\1 +libffi", block, count=1, flags=re.M)
-    else:
-        block = block.replace("endef", "  DEPENDS:=+glib2 +libffi\nendef")
-    return block
-
-new_text = re.sub(r"^define Package/glib2-gobject\b.*?^endef", patch_block, text, flags=re.S | re.M)
-with open(path, "w", encoding="utf-8") as f:
-    f.write(new_text)
-PY
-
-  echo "=== 检查 glib2-gobject 依赖 ==="
-  sed -n '/^define Package\/glib2-gobject/,/^endef/p' "$GLIB2_MK"
+# 还原 glib2/Makefile 到干净状态，避免此前补丁导致第 219 行语法损坏
+if [ -d "feeds/packages" ]; then
+  git -C feeds/packages checkout -- libs/glib2/Makefile 2>/dev/null || true
 fi
+
+echo "=== 检查 glib2/Makefile 第 210~225 行 ==="
+nl -ba feeds/packages/libs/glib2/Makefile | sed -n '210,225p'
 
 # 确保 glib2 和 libffi 都被编译并打包进固件
 cat << "EOF" >> .config
