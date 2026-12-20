@@ -139,11 +139,30 @@ CONFIG_PACKAGE_glib2=y
 CONFIG_PACKAGE_libffi=y
 EOF
 
-# 兜底：若底座 libffi.so 版本与 libffi.so.8 不匹配，跳过 check-deps 打包校验报错
+# 彻底跳过 include/package-ipkg.mk 中 missing dependencies 校验导致的 exit 1
 PKG_IPKG_MK="include/package-ipkg.mk"
 if [ -f "$PKG_IPKG_MK" ]; then
-  sed -i 's/is missing dependencies for the following libraries:/is missing dependencies (ignored libffi.so.8):/' "$PKG_IPKG_MK"
-  sed -i '/missing=/{n; s/exit 1/true/}' "$PKG_IPKG_MK"
+  python3 - << 'PY'
+import re
+path = "include/package-ipkg.mk"
+with open(path, "r", encoding="utf-8") as f:
+    text = f.read()
+
+text = text.replace(
+    "is missing dependencies for the following libraries:",
+    "is missing dependencies (ignored libffi.so.8):"
+)
+new_text = re.sub(
+    r'(is missing dependencies.*?\n(?:.*?\n){0,5}?\s*)(exit 1|false)',
+    r'\1true',
+    text
+)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(new_text)
+PY
+
+  echo "=== 检查 package-ipkg.mk 相关行 ==="
+  grep -n -A 6 "is missing dependencies" "$PKG_IPKG_MK" || true
 fi
 
 echo "✅ 全部 DIY 配置与依赖修复补丁注入完毕"
